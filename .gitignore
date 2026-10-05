@@ -1,0 +1,8 @@
+build/
+build_hw/
+install/
+install_hw/
+log/
+*.csv
+*.log
+__pycache__/
