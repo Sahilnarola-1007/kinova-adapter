@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>kinova_lowlevel</name>
+  <version>0.1.0</version>
+  <description>
+    1 kHz low-level control loop for the Kinova Gen3. Builds the per-cycle chain
+    (force clip, admittance reflex, Cartesian clip, task-to-base rotation, DLS IK,
+    joint clip, commanded-anchor integration) as a transport-agnostic library,
+    plus a standalone binary that drives it over the Kortex cyclic API or the mock.
+    Not a ROS node: no rclcpp dependency, no spin.
+  </description>
+
+  <maintainer email="60265207+Sahilnarola-1007@users.noreply.github.com">Sahil</maintainer>
+  <license>TODO</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>kinova_kinematics</depend>
+  <depend>kinova_wrapper</depend>
+  <depend>eigen</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
