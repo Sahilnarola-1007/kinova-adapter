@@ -56,11 +56,14 @@ public:
 //     hardware that walks into the workspace boundary or a joint limit partway
 //     through and aborts the run at second 40.
 //
-// Peak displacement on a channel is amplitude / (2*pi*f):
-//     vx  0.020 m/s   @ 0.20 Hz  ->  1.59 cm
-//     vy  0.020 m/s   @ 0.30 Hz  ->  1.06 cm
-//     wx  0.050 rad/s @ 0.15 Hz  ->  3.04 deg
-//     wz  0.100 rad/s @ 0.25 Hz  ->  3.65 deg
+// Travel from the start pose is amplitude / (pi*f). Integrating A*sin(wt)
+// gives (A/w)*(1 - cos wt), and (1 - cos) spans [0, 2] — so the excursion is
+// one-signed (the tool only ever moves +x and +y) and reaches twice the
+// oscillation's half-swing:
+//     vx  0.020 m/s   @ 0.20 Hz  ->  3.18 cm
+//     vy  0.020 m/s   @ 0.30 Hz  ->  2.12 cm
+//     wx  0.050 rad/s @ 0.15 Hz  ->  6.08 deg
+//     wz  0.100 rad/s @ 0.25 Hz  ->  7.30 deg
 //
 // Every frequency divides 60 s a whole number of times (12, 18, 9, 15), so net
 // displacement at the end of a 60 s run is exactly zero, not approximately.
@@ -83,7 +86,7 @@ public:
 // "13 Hz" as given forces a rounding question every cycle. Choosing the cycle
 // count instead makes the boundary reproducible from the counter alone, with no
 // clock involved — which is what lets MuJoCo use the identical count.
-// 77 cycles = 12.987 Hz. [OPEN — Step 2 decision, D-xx unassigned]
+// 77 cycles = 12.987 Hz
 // -----------------------------------------------------------------------------
 class ActionHolder {
 public:

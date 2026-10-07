@@ -93,8 +93,8 @@ public:
     /**
      * @brief Run one control cycle.
      *
-     * @param q_meas   [rad] measured joint positions. Continuous joints arrive
-     *                 wrapped to [0, 2pi); FK and the Jacobian are built from
+     * @param q_meas   [rad] measured joint positions. All the joints arrive
+     *                 wrapped to (−π, +π]; FK and the Jacobian are built from
      *                 sines and cosines, so no unwrapping is needed here.
      * @param action   The policy action, TASK frame.
      * @param f_n_meas [N] measured contact force along the task-frame contact
@@ -134,6 +134,9 @@ public:
         return filter_.interventions();
     }
 
+    // ControlCycle.hpp, public
+   uint8_t lastPosRefusedMask() const { return last_pos_refused_mask_; }
+
 private:
     /**
      * @brief Turn a force error into a velocity along the contact normal.
@@ -156,6 +159,10 @@ private:
     KinovaKinematics kin_;
     SafetyFilter     filter_;
     double           lambda_;
+
+    // ControlCycle.hpp, private
+    uint8_t last_pos_refused_mask_ = 0;
+    
 };
 
 }  // namespace kinova_lowlevel

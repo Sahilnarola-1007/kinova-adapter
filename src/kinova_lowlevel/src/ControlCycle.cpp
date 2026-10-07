@@ -56,6 +56,9 @@ CycleResult ControlCycle::step(const std::array<double, kNumJoints>& q_meas,
                                const Action& action,
                                double f_n_meas,
                                double dt) {
+    
+    last_pos_refused_mask_ = 0;
+    
     // Start from the hold result. If anything downstream fails we return this
     // unchanged: the previous target, re-sent. The arm stops because its target
     // stops advancing, not because we command it to stop.
@@ -120,6 +123,7 @@ CycleResult ControlCycle::step(const std::array<double, kNumJoints>& q_meas,
     const Eigen::Matrix<double, kNumJoints, 1> q_send_eig(q_send_.data());
     const JointFilterResult joint = filter_.clipJoint(dls.qdot, q_send_eig);
 
+    last_pos_refused_mask_ = joint.pos_refused_mask;
     // 12 — Advance the target from the PREVIOUS TARGET, never from the measured
     //      position. Re-anchoring on the measurement each cycle pins the
     //      command-to-actual gap to a single step and the arm reaches only a
