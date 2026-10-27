@@ -9,3 +9,7 @@ __pycache__/
 !src/*/docs/results/**/*.log
 build_hw/
 install_hw/
+CLAUDE.md
+BLOCK_B_TASKS.md
+PROJECT_CONTEXT.md
+/internal_docs/
