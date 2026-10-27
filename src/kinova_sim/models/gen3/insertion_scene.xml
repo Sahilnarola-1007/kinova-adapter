@@ -1,0 +1,98 @@
+<mujoco model="gen3 insertion scene">
+  <!-- Project-authored scene, NOT a Menagerie copy. The statistic/visual/asset blocks and the
+       floor and light are taken from mujoco_menagerie kinova_gen3/scene.xml @ 6da8b97; see
+       PROVENANCE.md for the attribution and for which files here are vendored.
+
+       It sits in this directory, beside gen3.xml, because it has to: when <asset> paths come
+       from an included file, MuJoCo 3.15.0 resolves them against that file's own directory and
+       gen3.xml's meshdir="assets" is then not applied. A scene one level up therefore looks
+       for models/gen3/<mesh>.stl and fails to load, with or without a meshdir of its own
+       (three variants tried). Every Menagerie model puts its scene beside the robot XML for
+       the same reason. Moving this file means editing gen3.xml's mesh paths, which is a worse
+       trade than keeping one project file in a directory PROVENANCE.md enumerates.
+
+       The timestep lives here rather than in gen3.xml because 0.001 s is the control-loop
+       period (kDtS in kinova_lowlevel), a property of the harness and not of the arm. Keeping
+       it out of the robot description means a second arm can be dropped into this scene for
+       the portability study without the rate being copied into its XML.
+
+       <option> merges per attribute across an <include>, so integrator="implicitfast" from
+       gen3.xml survives this override and is deliberately not restated. The override is
+       placed after the include so that last-one-wins holds even if gen3.xml ever gains a
+       timestep of its own. -->
+  <include file="gen3.xml"/>
+
+  <option timestep="0.001"/>
+
+  <statistic meansize="0.05"/>
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.1 0.1 0.1" specular="0 0 0"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
+    <global azimuth="120" elevation="-20"/>
+  </visual>
+
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512" height="3072"/>
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3"
+      markrgb="0.8 0.8 0.8" width="300" height="300"/>
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 1.5" directional="true"/>
+    <geom name="floor" size="0 0 0.05" type="plane" material="groundplane"/>
+
+    <!-- Workpiece. Fixed (no joint), 0.30 x 0.30 m footprint, rising from the floor to a
+         top surface 10 mm BELOW tool_tip at the 19 Oct tool-down pose, so the nominal scene
+         has clearance and the press tests close it deliberately.
+
+         Not hand-placed: tool_tip's world position at that pose was read from mj_kinematics
+         as (0.476568, 0.026156, 0.213408) m, which agrees with computeFK at
+         tool_offset_z = 0.113 to 0.37 mm — the systematic FK-agreement residual from Table 94's 0.1 mm
+         link-length rounding. Re-derive these three numbers if the tool geometry changes;
+         test_ft_sign re-checks the 10 mm clearance so a stale value fails rather than drifts.
+
+         Contact parameters are NOT set on this geom: see the <contact> pair below. -->
+    <body name="block" pos="0.476568 0.026156 0.101704">
+      <geom name="block_top" type="box" size="0.15 0.15 0.101704"
+        rgba="0.45 0.45 0.50 1"/>
+    </body>
+  </worldbody>
+
+  <!-- Contact stiffness of the workpiece. ~7 N/mm matches the measured rigid surface
+       [INFERRED] and is an ENVIRONMENT property, which may be set; no robot, servo or
+       inertial parameter is touched to reach it.
+
+       An explicit <pair> rather than solref on the block geom, because MuJoCo MIXES the two
+       geoms' solref when a contact is generated dynamically: with solref="-7000 -100" on the
+       block alone and the bar left at the default (0.02, 1), the measured stiffness came out
+       415 N/mm, and setting both geoms gave 2402 N/mm. A pair bypasses mixing, so one place
+       owns the number.
+
+       Even then, solref's negative form is (-stiffness, -damping) in the SOLVER's reference
+       acceleration, not a spring constant in N/m: solimp's impedance and the arm's own
+       compliance both re-scale it. So the value below is CALIBRATED against the quantity
+       actually being claimed — effective stiffness = tared |f_tool.z| / penetration at the
+       settled press operating point, measured by test_ft_sign, which prints it on every run
+       and is the only number to trust. Measured 26 Oct 2026: solref -11.5 -> 7.03 N/mm
+       (18.68 N at 2.658 mm). The curve is monotonic and shallow nearby — -10 gives 6.15 and
+       -13 gives 7.89 — so this is a calibration of an environment property to its measured
+       value, not a fit to any force trace.
+       [ORDER-OF-MAGNITUDE, randomised later over 0.5-7 N/mm — not fitted to force data.] -->
+  <contact>
+    <pair name="bar_block" geom1="handle_bar" geom2="block_top"
+      solref="-11.5 -20" solimp="0.99 0.99 0.001" condim="3"/>
+  </contact>
+
+  <!-- The F/T sensors live here, not in tool_mae_handle.xml, only because that file is
+       included at a body position inside bracelet_link and an include can carry just
+       body-level elements. Both read site ft_site, whose axes are the MAE sensor axes: the
+       sensor is mounted rotated -90 deg about z relative to the tool frame, so sensordata
+       is raw sensor-frame output and sensorToTool() in SensorToTool.hpp is what converts
+       it to the tool-frame convention. -->
+  <sensor>
+    <force name="ft_force" site="ft_site"/>
+    <torque name="ft_torque" site="ft_site"/>
+  </sensor>
+</mujoco>

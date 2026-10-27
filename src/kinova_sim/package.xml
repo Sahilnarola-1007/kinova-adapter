@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>kinova_sim</name>
+  <version>0.1.0</version>
+  <description>
+    MuJoCo simulation of the Kinova Gen3 for Block B. Carries a verbatim copy of the
+    MuJoCo Menagerie gen3 model (provenance in models/gen3/PROVENANCE.md) and the
+    scene the sim runner will drive. MuJoCo 3.15.0 is pinned and checked at configure
+    time. No dependency on kinova_wrapper or the Kortex SDK: the sim runner calls
+    ControlCycle::step() directly.
+  </description>
+
+  <maintainer email="60265207+Sahilnarola-1007@users.noreply.github.com">Sahil</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>ament_index_cpp</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>kinova_kinematics</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

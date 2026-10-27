@@ -1,0 +1,74 @@
+<mujoco model="mae tool handle">
+  <!-- Project-authored (NOT a Menagerie copy), so it carries no vendored hash.
+
+       WHERE THIS IS INCLUDED, AND WHY IT IS NOT THE SCENE: this file is included from
+       gen3.xml, from INSIDE <body name="bracelet_link">. MJCF inserts an include's children
+       at the include site, and a body cannot be reopened by name from a later file
+       ("repeated name 'bracelet_link'"), so a scene-level include cannot put anything under
+       bracelet_link. One include line in gen3.xml is the least divergence that still keeps
+       the tool out of the vendored robot description. PROVENANCE.md E4.
+       Consequence: the force/torque sensors and the block live in insertion_scene.xml, since
+       an include at a body position can only carry body-level elements.
+
+       FRAME: ft_sensor's own pos/quat below are in BRACELET_LINK's frame and are copied from
+       pinch_site (gen3.xml:90). Everything inside ft_sensor is therefore in the computeFK
+       TOOL frame — the computeFK frame-7-to-pinch_site rotation is identity to 12 decimal
+       places — with +z pointing AWAY from the flange, into the workpiece.
+
+         z = 0      flange / tool-mounting face (Kinova interface module face)
+         z = 0.028  MAE measuring plane: ft_site, and the base of body `tool`
+         z = 0.038  top of the handle base disk
+         z = 0.113  bar outer surface = tool_tip. This is the 0.113 m MEASURED flange-to-tip
+                    measured flange-to-tip, and KinovaKinematics' default tool_offset_z, so
+                    computeFK(q) with the default offset reports this site.
+
+       Only the bar collides. Everything else carries contype/conaffinity 0 so that a stray
+       collision between the housing and the workpiece cannot quietly add to the measured
+       contact force. -->
+  <body name="ft_sensor" pos="0 0 -0.061525" quat="0 1 0 0">
+    <!-- MAE 6-axis sensor housing: 63 mm dia x 28 mm, flange face at z = 0.
+         Mass 0.225 kg [SOURCE: physical hardware]. -->
+    <geom name="ft_housing" type="cylinder" fromto="0 0 0 0 0 0.028" size="0.0315"
+      mass="0.225" contype="0" conaffinity="0" rgba="0.25 0.25 0.28 1"/>
+
+    <body name="tool" pos="0 0 0.028">
+      <!-- ft_site is owned by THIS body, not by ft_sensor, and that is the whole point: a
+           MuJoCo force sensor measures the interaction between the body that OWNS the site
+           and that body's PARENT. The site's position inside the body changes nothing
+           (measured 26 Oct 2026 — identical readings at three site heights; PROVENANCE E5).
+           Owning it here makes the reading the load distal to the measuring plane, which is
+           what the real MAE reports; owning it on ft_sensor would have added the 0.225 kg
+           housing's own inertial reaction.
+
+           The MAE sensor is mounted rotated -90 deg about z relative to the tool frame:
+           sensor +x = tool -y, sensor +y = tool +x. ft_site is declared in those sensor
+           axes (quat below), so the raw reading here sits in the same axes as the raw
+           hardware reading and the sim exercises the same sensor->tool rotation the
+           hardware does. Undone by sensorToTool() in SensorToTool.hpp.
+           The 0.028 m origin is the sensor's tool-side face
+           [UNVERIFIED — MAE datasheet reference point]. -->
+      <site name="ft_site" pos="0 0 0" quat="0.70711 0 0 -0.70711"/>
+
+      <!-- Handle: base disk, then a cross bar on two legs. Masses sum to 0.10 kg
+           [PLACEHOLDER — measure the real handle]; the split across the four geoms is a
+           guess, so neither the total nor the distribution should be quoted as measured. -->
+      <geom name="handle_base" type="cylinder" fromto="0 0 0 0 0 0.010" size="0.0315"
+        mass="0.030" contype="0" conaffinity="0" rgba="0.6 0.6 0.62 1"/>
+
+      <!-- The only colliding geom. Axis along tool +x, which is PERPENDICULAR to the wipe:
+           computeFK at the 19 Oct pose gives |x_tool . y_base| = 0.99999 and
+           |y_tool . x_base| = 0.99758, and the wipe runs along base +x.
+           Capsule size is the half-length of the cylindrical section, so 0.060 + 2 x 0.015
+           radius = 0.150 m overall. Centre at z = 0.098 puts the outer surface at 0.113. -->
+      <geom name="handle_bar" type="capsule" fromto="-0.060 0 0.070 0.060 0 0.070"
+        size="0.015" mass="0.050" rgba="0.80 0.45 0.10 1"/>
+
+      <geom name="handle_leg_px" type="box" fromto="0.0315 0 0.010 0.060 0 0.070"
+        size="0.004" mass="0.010" contype="0" conaffinity="0" rgba="0.6 0.6 0.62 1"/>
+      <geom name="handle_leg_nx" type="box" fromto="-0.0315 0 0.010 -0.060 0 0.070"
+        size="0.004" mass="0.010" contype="0" conaffinity="0" rgba="0.6 0.6 0.62 1"/>
+
+      <site name="tool_tip" pos="0 0 0.085"/>
+    </body>
+  </body>
+</mujoco>
