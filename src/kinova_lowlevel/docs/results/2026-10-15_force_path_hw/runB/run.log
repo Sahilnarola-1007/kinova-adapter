@@ -1,0 +1,27 @@
+step1_loop: HARDWARE build
+Starting 60000 cycles (~60 s), policy period 77 cycles (12.987 Hz)
+
+[cycle 0] gap=0 deg  w=0.0249289  refused=0x0  work=549.329 us
+[cycle 10000] gap=0.00707764 deg  w=0.0258424  refused=0x0  work=298.079 us
+[cycle 20000] gap=0.00588119 deg  w=0.0248897  refused=0x0  work=212.159 us
+[cycle 30000] gap=0.010454 deg  w=0.0258015  refused=0x0  work=314.52 us
+[cycle 40000] gap=0.00846675 deg  w=0.0248456  refused=0x0  work=234.801 us
+[cycle 50000] gap=0.0133244 deg  w=0.0257617  refused=0x0  work=211.005 us
+
+========== RUN SUMMARY ==========
+  Cycles run:            60000
+  Missed deadlines:      13
+  HOLD cycles:           0
+  Longest HOLD run:      0  (abort threshold 64)
+  Pos-refused cycles:    0  (joints mask 0x0)
+  Aborted:               no
+  work_dt  p50 / p99.9:  277.745 / 812.268 us
+  e2e      p50 / p99.9:  289.468 / 846.628 us
+  cycle_dt p50 / p99.9:  999.958 / 1210.02 us
+  w        min / p50:    0.0243527 / 0.0278592
+  Force samples recv:    60921
+  Cycles with new force: 56340 of 60000
+  force age p50 / p99.9: 531.281 / 1123.42 us
+=================================
+CsvLogger: wrote 60000 rows to step1_loop.csv
+Clean shutdown.

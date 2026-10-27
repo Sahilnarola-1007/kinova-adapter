@@ -6,3 +6,4 @@ log/
 *.csv
 *.log
 __pycache__/
+!src/*/docs/results/**/*.log
