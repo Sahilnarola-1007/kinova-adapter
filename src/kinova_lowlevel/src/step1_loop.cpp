@@ -8,7 +8,8 @@
 // What lives here and what does not
 //   HERE   transport, session, absolute-time pacing, deadline accounting,
 //          SIGINT, the single rad->deg conversion, the wrapped/signed seam,
-//          the GAP test, the HOLD branch and its counter, CSV assembly.
+//          the GAP test, the HOLD branch and its counter, CSV assembly,
+//          and the read of the measured force from the ForceMailbox.
 //   THERE  (ControlCycle) the whole control chain, in radians, start to finish.
 //
 // The split is mechanism vs policy: ControlCycle MEASURES and reports plain
@@ -53,15 +54,63 @@
 //         always    -DCMAKE_BUILD_TYPE=RelWithDebInfo (every recorded timing
 //                   number is RelWithDebInfo; a Debug comparison is meaningless)
 //
-// Run:    chrt -f 80 taskset -c 2 ./step1_loop
-// Without SCHED_FIFO and CPU pinning the cycle-time stddev was ~284 us and the
-// outliers were thread wake-up delays, not wire latency. You would be measuring
-// Linux, not this code.
+// Run:    ./step1_loop [free|hold|wipe]   (no chrt / taskset: see THREADS below)
+//
+// RUN MODES. The action source is chosen on the command line:
+//   free  ScriptedSource: small mean-zero motion in free space, f_des = 0.
+//         The 7 Oct timing runs. The default.
+//   hold  SurfaceTaskSource: approach, press at 5 N, hold, unload.
+//   wipe  As hold, plus three out-and-back strokes along task x.
+// In hold and wipe every phase after the approach is timed from the first
+// cycle the controller reports contact; this loop passes that moment to the
+// source with onContact().
+// In hold and wipe the five tangential channels are zeroed whenever the
+// controller is not in contact, so the tool never slides through free space.
+//
+// TASK FRAME. Set once, before the loop, from the TARGET's pose: here a taught
+// horizontal surface (kSurfaceFrame), task +z pointing down into it. It does
+// not follow the tool, so a tool held a few degrees off vertical still
+// approaches straight down and wipes parallel to the surface.
+//
+// THREADS. A thread copies its creator's scheduling policy, priority and CPU
+// affinity at creation, so the ORDER in main() decides which threads are
+// real-time:
+//   1. ForceSubscriber is constructed first: the ROS helper thread and the
+//      DDS threads are created at normal priority and stay there.
+//   2. main() raises itself to SCHED_FIFO 80, pinned to CPU 2.
+//   3. Every thread created after the raise inherits SCHED_FIFO 80 on CPU 2.
+//      On hardware that includes four Kortex SDK worker threads, started
+//      while the transports and sessions are set up (the mock build has
+//      none). Every recorded hardware timing was measured in this
+//      configuration.
+// Running the whole process under chrt/taskset would make the ROS threads
+// real-time too, which is exactly what this ordering avoids.
+//
+// FORCE. The loop reads the newest /wrench_raw sample from the mailbox every
+// cycle, logs it raw with its age, and passes the raw tool-frame vector to
+// step(). The projection onto the task normal and the single sign flip happen
+// inside step(); this file never changes the sign. Until the first sample
+// arrives, and whenever the newest sample is older than kForceMaxAgeUs, the
+// vector passed is NaN, which step() treats as "no force information": vz
+// stays zero. The raw sample is still logged, with f_used = 0.
+//
+// TARE. The sensor is tared by the sensor node, in free space, at the start
+// pose, before this program runs. In hold and wipe the hardware build reads
+// the force for kTareCheckMs before entering low-level servoing and refuses to
+// start if the mean along the task normal exceeds kTareMaxN.
+//
+// MOCK. The mock build seeds the arm at kMockStartPoseDeg and replaces the
+// sensor with a MockSurface kMockSurfaceGapM below the start tip, so hold and
+// wipe run end to end without hardware.
 // =============================================================================
 
 #include "kinova_lowlevel/ActionSource.hpp"
 #include "kinova_lowlevel/ControlCycle.hpp"
 #include "kinova_lowlevel/CsvLogger.hpp"
+#include "kinova_lowlevel/ForceGate.hpp"
+#include "kinova_lowlevel/ForceMailbox.hpp"
+#include "kinova_lowlevel/ForceSubscriber.hpp"
+#include "kinova_lowlevel/SurfaceTaskSource.hpp"
 
 #include <algorithm>
 #include <array>
@@ -71,12 +120,19 @@
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <iostream>
+#include <limits>
 #include <memory>
+#include <string>
 #include <thread>
 #include <vector>
 
+#include <pthread.h>
+#include <sched.h>
+
 #ifdef USE_KORTEX_MOCK
+#include "kinova_lowlevel/MockSurface.hpp"
 #include "kinova_wrapper/kortex_mock.hpp"
 #else
 // POSIX socket headers MUST precede the Kortex headers. The SDK's OS detection
@@ -145,6 +201,81 @@ constexpr uint32_t    kHoldAbortCycles = 64;
 
 constexpr double kRadToDeg = 57.29577951308232;
 
+// --- Real-time placement of the loop thread ---
+// The values the 5 and 7 Oct hardware runs used, previously set with
+// chrt -f 80 taskset -c 2.
+constexpr int kRtPriority = 80;
+constexpr int kRtCpu      = 2;
+
+// --- Force path ---
+// The sensor node publishes at 500 Hz by default (publish_rate_hz in
+// mae_sensor_node.py), one sample every 2 ms. 20 ms is ten publish periods:
+// long enough not to fire on scheduling jitter in the Python publisher, short
+// enough that a frozen reading cannot press for long. At the 2 mm/s approach
+// speed, 20 ms is 40 um of travel.
+constexpr int64_t kForceMaxAgeNs = 20'000'000;
+
+// Free-space force check before the loop (hold and wipe, hardware only).
+// The mean along the task normal must stay below the contact-off threshold
+// (0.5 N, ControlCycle), or the switch could read the tare offset as contact.
+constexpr double kTareMaxN          = 0.5;    // [N]
+constexpr int    kTareCheckMs       = 200;    // [ms] averaging window
+constexpr int    kFirstSampleWaitMs = 2000;   // [ms] no sample by then = sensor not running
+
+// Overload. f_n_max (15 N, SafetyFilter) bounds the force ASKED for; this
+// bounds the force MEASURED. Above it the run unloads: f_des is held at zero
+// for the rest of the run, so the reflex backs off until contact is lost.
+// Stopping the loop instead would leave the arm holding its position, still
+// pressing.
+constexpr double kForceOverloadN = 20.0;      // [N]
+
+// Task frame: a taught horizontal surface. Columns are task x, y, z in base
+// axes. Task z = base -z (into the surface), task x = base +x (the wipe
+// direction), task y = z cross x = base -y. A proper rotation (det +1).
+Eigen::Matrix3d surfaceFrame() {
+    Eigen::Matrix3d R;
+    R << 1.0,  0.0,  0.0,
+         0.0, -1.0,  0.0,
+         0.0,  0.0, -1.0;
+    return R;
+}
+
+#ifdef USE_KORTEX_MOCK
+// Tool-down pose read from the arm on 19 Oct 2026 [MEASURED, Web App], in the
+// signed convention. Kortex reported 357.24, 27.05, 179.26, 265.08, 1.03,
+// 305.93, 85.99 deg.
+constexpr std::array<double, 7> kMockStartPoseDeg = {
+    -2.76, 27.05, 179.26, -94.92, 1.03, -54.07, 85.99};
+constexpr double kMockSurfaceGapM      = 0.010;   // [m] start tip to surface
+constexpr double kMockSurfaceStiffness = 5.0e3;   // [N/m] as in test_contact_mock #7
+#endif
+
+enum class RunMode { kFree, kHold, kWipe };
+
+const char* modeName(RunMode m) {
+    switch (m) {
+        case RunMode::kFree: return "free";
+        case RunMode::kHold: return "hold";
+        case RunMode::kWipe: return "wipe";
+    }
+    return "?";
+}
+
+// Reads the mode from the command line. ROS arguments are ignored. Returns
+// false on an argument it does not recognise.
+bool parseMode(int argc, char** argv, RunMode& mode) {
+    mode = RunMode::kFree;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--ros-args") break;
+        if      (a == "free") mode = RunMode::kFree;
+        else if (a == "hold") mode = RunMode::kHold;
+        else if (a == "wipe") mode = RunMode::kWipe;
+        else return false;
+    }
+    return true;
+}
+
 std::atomic<bool> g_running{true};
 void signal_handler(int) { g_running.store(false); }
 
@@ -187,6 +318,36 @@ double wrapDiffDeg(double d) {
     return d - 180.0;
 }
 
+// Raises the CALLING thread to SCHED_FIFO at `priority`, pinned to `cpu`.
+// Threads that already exist are not affected; threads created by this thread
+// afterwards inherit the same policy, priority and CPU. Returns false and
+// prints the reason if the OS refuses (usually missing real-time permission).
+bool raiseToRealtime(int priority, int cpu) {
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    CPU_SET(cpu, &set);
+    int rc = pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
+    if (rc != 0) {
+        std::cerr << "pthread_setaffinity_np(cpu " << cpu << ") failed: "
+                  << std::strerror(rc) << std::endl;
+        return false;
+    }
+    sched_param param{};
+    param.sched_priority = priority;
+    rc = pthread_setschedparam(pthread_self(), SCHED_FIFO, &param);
+    if (rc != 0) {
+        std::cerr << "pthread_setschedparam(SCHED_FIFO " << priority << ") failed: "
+                  << std::strerror(rc) << std::endl;
+        return false;
+    }
+    return true;
+}
+
+int64_t steadyNowNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 // -----------------------------------------------------------------------------
 // Per-cycle record — a POD, so the loop never allocates.
 // -----------------------------------------------------------------------------
@@ -207,6 +368,18 @@ struct Sample {
     uint32_t pos_refused_mask;   // bit j set = Site 3 zeroed joint j this cycle
     double   q_send_deg[kl::kNumJoints];
     double   q_meas_deg[kl::kNumJoints];
+    // Measured force as published on /wrench_raw [N], raw sensor sign.
+    // NaN until the first sample arrives.
+    double   f_meas_x, f_meas_y, f_meas_z;
+    double   f_age_us;       // loop read time minus host receive time
+    uint64_t f_count;        // mailbox write count; repeats mean no new sample
+    uint8_t  f_fresh;        // 1 if a new sample arrived since the last cycle
+    // What step() made of the force: the task-normal component (positive =
+    // pressing), the contact state, and the vz the switch chose.
+    double   f_n;
+    uint8_t  in_contact;
+    double   vz;
+    uint8_t  f_used;         // 1 if the sample was fresh enough to pass to step()
 };
 
 // Nearest-rank percentile. Takes its argument by value because it sorts, and
@@ -220,11 +393,86 @@ double percentile(std::vector<double> v, double p) {
     return v[idx - 1];
 }
 
+#ifndef USE_KORTEX_MOCK
+// Mean measured force along the task normal over kTareCheckMs, with the arm at
+// q. Runs before low-level servoing, so sleeping here costs nothing. Returns
+// false, with the reason, if no sample arrives or the mean is too large.
+bool freeSpaceForceOk(kl::ForceMailbox& mailbox, const kl::ControlCycle& chain,
+                      const std::array<double, kl::kNumJoints>& q,
+                      double& mean_fn, std::string& why) {
+    kl::ForceSample s{};
+    const auto t_give_up = std::chrono::steady_clock::now()
+                         + std::chrono::milliseconds(kFirstSampleWaitMs);
+    while (!mailbox.read(s)) {
+        if (std::chrono::steady_clock::now() > t_give_up) {
+            why = "no force sample within " + std::to_string(kFirstSampleWaitMs)
+                + " ms: is the sensor node active and publishing /wrench_raw?";
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    double sum = 0.0;
+    int    n   = 0;
+    uint64_t last_count = 0;
+    const auto t_end = std::chrono::steady_clock::now()
+                     + std::chrono::milliseconds(kTareCheckMs);
+    while (std::chrono::steady_clock::now() < t_end) {
+        if (mailbox.read(s) && s.count != last_count) {
+            last_count = s.count;
+            sum += chain.measuredNormalForce(q, Eigen::Vector3d(s.fx, s.fy, s.fz));
+            ++n;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (n == 0) {
+        why = "the force stream stopped during the check";
+        return false;
+    }
+    mean_fn = sum / n;
+    if (!std::isfinite(mean_fn) || std::fabs(mean_fn) > kTareMaxN) {
+        why = "free-space force along the task normal is " + std::to_string(mean_fn)
+            + " N (limit " + std::to_string(kTareMaxN) + " N): re-tare at this pose,"
+              " tool clear of everything, cable slack";
+        return false;
+    }
+    return true;
+}
+#endif
+
 }  // namespace
 
 // =============================================================================
-int main() {
+int main(int argc, char** argv) {
+    RunMode mode{};
+    if (!parseMode(argc, argv, mode)) {
+        std::cerr << "usage: step1_loop [free|hold|wipe]" << std::endl;
+        return 2;
+    }
+
+    // =========================================================================
+    // Force path first, while this thread still has normal priority, so the
+    // helper thread inherits normal priority. See THREADS in the file header.
+    // =========================================================================
+    kl::RclcppGuard     ros_guard(argc, argv);
+    kl::ForceMailbox    force_mailbox;
+    kl::ForceSubscriber force_subscriber(force_mailbox);
+
+    // Installed after rclcpp::init so ROS cannot replace it.
     std::signal(SIGINT, signal_handler);
+
+    // This thread, and every thread it creates from here on, becomes
+    // real-time (see THREADS in the file header). Refused permission is fatal
+    // on the arm, where the measured timing depends on it; the mock continues
+    // so the build stays runnable on any machine.
+    if (!raiseToRealtime(kRtPriority, kRtCpu)) {
+#ifdef USE_KORTEX_MOCK
+        std::cerr << "Warning: continuing without real-time priority (mock)." << std::endl;
+#else
+        std::cerr << "Real-time priority is required on hardware. Aborting." << std::endl;
+        return 1;
+#endif
+    }
 
 #ifdef USE_KORTEX_MOCK
     // Three of these now match confirmed firmware behaviour rather than being
@@ -241,9 +489,14 @@ int main() {
     k_api::mock_control::set_enforce_joint_limits(false);
     k_api::mock_control::set_wrap_positions(true);
     k_api::mock_control::set_check_command_id(true);   // catch a missed id bump
-    std::cout << "step1_loop: MOCK build\n";
+    // One mock step per Refresh(), as in test_contact_mock.
+    k_api::mock_control::set_fixed_dt(kDtS);
+    for (uint32_t i = 0; i < kl::kNumJoints; ++i) {
+        k_api::mock_control::seed_position(i, kMockStartPoseDeg[i]);
+    }
+    std::cout << "step1_loop: MOCK build, mode " << modeName(mode) << "\n";
 #else
-    std::cout << "step1_loop: HARDWARE build\n";
+    std::cout << "step1_loop: HARDWARE build, mode " << modeName(mode) << "\n";
 #endif
 
     // --- Transports: Base services on TCP, BaseCyclic on UDP ---
@@ -298,8 +551,37 @@ int main() {
         std::cerr << "Warning: ClearFaults: " << ex.what() << std::endl;
     }
 
+#ifndef USE_KORTEX_MOCK
+    // Free-space force check, before the watchdog exists. Uses its own feedback
+    // read, so the seeding sequence below is unchanged.
+    if (mode != RunMode::kFree) {
+        const auto fb = base_cyclic->RefreshFeedback();
+        std::array<double, kl::kNumJoints> q_check{};
+        for (uint32_t i = 0; i < kl::kNumJoints; ++i) {
+            q_check[i] = toSignedDeg(fb.actuators(static_cast<int>(i)).position()) / kRadToDeg;
+        }
+        kl::ControlCycle check_chain(q_check, SafetyBounds{});
+        check_chain.setTaskFrame(surfaceFrame());
+
+        double mean_fn = 0.0;
+        std::string why;
+        if (!freeSpaceForceOk(force_mailbox, check_chain, q_check, mean_fn, why)) {
+            std::cerr << "Refusing to start: " << why << std::endl;
+            session_tcp->CloseSession();
+            session_udp->CloseSession();
+            router_tcp->SetActivationStatus(false);
+            router_udp->SetActivationStatus(false);
+            transport_tcp->disconnect();
+            transport_udp->disconnect();
+            return 1;
+        }
+        std::cout << "Free-space force check: mean f_n = " << mean_fn << " N\n";
+    }
+#endif
+
     // =========================================================================
     // Mandatory startup order — the firmware watchdog is not user-configurable.
+    // (The force path and the real-time raise already happened at the top.)
     //   1. RefreshFeedback()          seed the command from current state
     //   2. SetServoingMode(LOW_LEVEL) the watchdog starts counting HERE
     //   3. enter the loop immediately  any delay faults the arm
@@ -331,8 +613,32 @@ int main() {
     // are provably bounded by the same numbers.
     const SafetyBounds  bounds{};
     kl::ControlCycle    cycle_chain(q0_rad, bounds);
-    kl::ScriptedSource  source;
+    cycle_chain.setTaskFrame(surfaceFrame());
+
+    kl::ScriptedSource      scripted;
+    kl::SurfaceTaskSource   surface_task(kl::SurfaceTaskProfile{}, mode == RunMode::kWipe);
+    const kl::ActionSource& source = (mode == RunMode::kFree)
+        ? static_cast<const kl::ActionSource&>(scripted)
+        : static_cast<const kl::ActionSource&>(surface_task);
     kl::ActionHolder    holder(source, kPolicyPeriodCycles, kDtS);
+
+    {
+        const Eigen::Matrix3d& R = cycle_chain.taskFrame();
+        std::cout << "Task frame (columns = task x, y, z in base axes):\n"
+                  << "  [" << R(0, 0) << " " << R(0, 1) << " " << R(0, 2) << "]\n"
+                  << "  [" << R(1, 0) << " " << R(1, 1) << " " << R(1, 2) << "]\n"
+                  << "  [" << R(2, 0) << " " << R(2, 1) << " " << R(2, 2) << "]\n";
+    }
+
+#ifdef USE_KORTEX_MOCK
+    // A spring surface below the start tip stands in for the table and the sensor.
+    const KinovaKinematics mock_kin;
+    const double start_tip_z = mock_kin.getPosition(mock_kin.computeFK(q0_rad)).z();
+    const kl::MockSurface mock_surface(start_tip_z - kMockSurfaceGapM, kMockSurfaceStiffness);
+    std::array<double, kl::kNumJoints> q_true_rad{};
+    std::cout << "Mock surface at z = " << mock_surface.surfaceZ() << " m, "
+              << kMockSurfaceGapM * 1e3 << " mm below the start tip\n";
+#endif
 
     std::vector<Sample> samples;
     samples.reserve(kNumCycles);
@@ -348,6 +654,13 @@ int main() {
     uint32_t hold_run = 0, hold_run_max = 0;
     uint64_t missed_deadlines = 0, hold_cycles = 0, pos_refused_cycles = 0;
     uint32_t pos_refused_any = 0;   // union of every mask seen, for the summary
+    uint64_t force_fresh_cycles = 0;
+    uint64_t force_last_count   = 0;
+    kl::ForceSample force{};        // last good sample, kept when a read fails
+    bool     force_valid = false;
+    uint64_t force_stale_cycles = 0;   // a sample existed but was too old to use
+    bool     overloaded = false;       // latched: measured force passed kForceOverloadN
+    uint64_t overload_cycle = 0;
     bool     aborted = false;
     std::string abort_reason;
 
@@ -394,17 +707,73 @@ int main() {
             }
 
             // ---- 3. Action, held across the policy period ----
-            const kl::Action action = holder.value(cycle);
+            kl::Action action = holder.value(cycle);
+            if (mode != RunMode::kFree) {
+                // No sliding through free space: tangential motion only while
+                // touching. Uses last cycle's contact state, the newest known.
+                if (!cycle_chain.inContact()) {
+                    action.vx = action.vy = 0.0;
+                    action.wx = action.wy = action.wz = 0.0;
+                }
+                if (overloaded) action.f_des = 0.0;
+            }
 
-            // ---- 4. The chain. Radians in, radians out. ----
-            // No force sensor is on this path yet. The reflex is a pass-through
-            // in this build and ignores the measurement. When the real sensor is
-            // wired in here it arrives already sign-corrected — positive means
-            // pressing into the surface — so the chain below carries exactly
-            // one sign convention.
-            constexpr double kNoContactN = 0.0;
+            // ---- 4a. Measured force, newest sample. Never blocks. ----
+            // A failed read keeps the previous sample; f_count then repeats.
+#ifdef USE_KORTEX_MOCK
+            // The surface reacts to where the arm really is, and reports in the
+            // TRUE tool frame, as a wrist sensor would.
+            for (uint32_t i = 0; i < kl::kNumJoints; ++i) {
+                q_true_rad[i] = k_api::mock_control::true_position(i) / kRadToDeg;
+            }
+            const Eigen::Vector3d f_mock = mock_surface.forceTool(q_true_rad);
+            const int64_t t_read_ns = steadyNowNs();
+            force.fx = f_mock.x();
+            force.fy = f_mock.y();
+            force.fz = f_mock.z();
+            force.t_rx_ns = t_read_ns;
+            ++force.count;
+            force_valid = true;
+#else
+            if (force_mailbox.read(force)) force_valid = true;
+            const int64_t t_read_ns = steadyNowNs();
+#endif
+            constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+            s.f_meas_x = force_valid ? force.fx : kNaN;
+            s.f_meas_y = force_valid ? force.fy : kNaN;
+            s.f_meas_z = force_valid ? force.fz : kNaN;
+            s.f_age_us = force_valid ? (t_read_ns - force.t_rx_ns) * 1e-3 : kNaN;
+            s.f_count  = force.count;
+            s.f_fresh  = (force.count != force_last_count) ? 1u : 0u;
+            if (s.f_fresh) ++force_fresh_cycles;
+            force_last_count = force.count;
+
+            // ---- 4b. Stale-force guard ----
+            // Too old, or none yet: pass NaN, which holds vz at zero.
+            const bool f_used = kl::forceSampleUsable(
+                force_valid, force.t_rx_ns, t_read_ns, kForceMaxAgeNs);
+            if (force_valid && !f_used) ++force_stale_cycles;
+            s.f_used = f_used ? 1u : 0u;
+
+            // ---- 4c. The chain. Radians in, radians out. ----
+            // The force goes in raw, in tool axes, exactly as logged above.
+            const Eigen::Vector3d f_tool = f_used
+                ? Eigen::Vector3d(s.f_meas_x, s.f_meas_y, s.f_meas_z)
+                : Eigen::Vector3d::Constant(kNaN);
             const kl::CycleResult r =
-                cycle_chain.step(q_meas_rad, action, kNoContactN, kDtS);
+                cycle_chain.step(q_meas_rad, action, f_tool, kDtS);
+            s.f_n        = r.f_n;
+            s.in_contact = r.in_contact ? 1u : 0u;
+            s.vz         = r.vz;
+
+            // ---- 4d. Overload: unload for the rest of the run ----
+            if (!overloaded && std::isfinite(r.f_n) && r.f_n > kForceOverloadN) {
+                overloaded = true;
+                overload_cycle = cycle;
+            }
+
+            // ---- 4e. First contact starts the task clock (hold / wipe) ----
+            if (r.in_contact) surface_task.onContact(static_cast<double>(cycle) * kDtS);
 
             // ---- 5. HOLD branch — a per-cycle branch, never a latching state.
             // A latching state would be a second thing the loop can be in, and
@@ -544,15 +913,21 @@ int main() {
     // Cycle 0 has no predecessor, so its cycle_dt is not a measurement and is
     // excluded. Non-finite manipulability means it could not be computed, which
     // is not a value and would corrupt the distribution.
-    std::vector<double> cyc, work, e2e, wman;
+    std::vector<double> cyc, work, e2e, wman, fage, fn_contact;
     cyc.reserve(samples.size()); work.reserve(samples.size());
     e2e.reserve(samples.size()); wman.reserve(samples.size());
+    fage.reserve(samples.size()); fn_contact.reserve(samples.size());
     for (size_t i = 0; i < samples.size(); ++i) {
         if (i > 0) cyc.push_back(samples[i].cycle_dt_us);
         work.push_back(samples[i].work_dt_us);
         e2e.push_back(samples[i].e2e_us);
         if (std::isfinite(samples[i].w_manip)) wman.push_back(samples[i].w_manip);
+        if (std::isfinite(samples[i].f_age_us)) fage.push_back(samples[i].f_age_us);
+        if (samples[i].in_contact && std::isfinite(samples[i].f_n)) {
+            fn_contact.push_back(samples[i].f_n);
+        }
     }
+    const InterventionCounter& iv = cycle_chain.interventions();
 
     std::cout << "\n========== RUN SUMMARY ==========\n"
               << "  Cycles run:            " << samples.size() << "\n"
@@ -571,6 +946,29 @@ int main() {
               << " / " << percentile(cyc, 0.999) << " us\n"
               << "  w        min / p50:    " << (wman.empty() ? 0.0 : percentile(wman, 0.0))
               << " / " << (wman.empty() ? 0.0 : percentile(wman, 0.50)) << "\n"
+              << "  Force samples recv:    " << force.count << "\n"
+              << "  Cycles with new force: " << force_fresh_cycles
+              << " of " << samples.size() << "\n"
+              << "  force age p50 / p99.9: "
+              << (fage.empty() ? 0.0 : percentile(fage, 0.50)) << " / "
+              << (fage.empty() ? 0.0 : percentile(fage, 0.999)) << " us\n"
+              << "  Stale-force cycles:    " << force_stale_cycles
+              << "  (limit " << kForceMaxAgeNs / 1000 << " us)\n"
+              << "  Mode:                  " << modeName(mode) << "\n"
+              << "  Cycles in contact:     " << fn_contact.size() << "\n"
+              << "  f_n in contact min / p50 / max: "
+              << (fn_contact.empty() ? 0.0 : percentile(fn_contact, 0.0)) << " / "
+              << (fn_contact.empty() ? 0.0 : percentile(fn_contact, 0.50)) << " / "
+              << (fn_contact.empty() ? 0.0 : percentile(fn_contact, 1.0)) << " N\n"
+              << "  Overload unload:       "
+              << (overloaded ? "YES at cycle " + std::to_string(overload_cycle) : std::string("no"))
+              << "\n"
+              << "  Interventions:         force " << iv.force_scaled
+              << ", v_tan " << iv.v_tan_scaled << ", omega " << iv.omega_scaled
+              << ", workspace " << iv.workspace_refused
+              << ", joint vel " << iv.joint_vel_scaled
+              << ", joint pos " << iv.joint_pos_refused
+              << ", non-finite " << iv.non_finite_rejected << "\n"
               << "=================================\n";
 
     // Rows are formatted here, after the timed section, for the reason given
@@ -581,10 +979,14 @@ int main() {
             "w_manip,max_gap_deg,hold_run,hold_reason,pos_refused_mask";
         for (uint32_t i = 0; i < kl::kNumJoints; ++i) header += ",q_send_deg" + std::to_string(i);
         for (uint32_t i = 0; i < kl::kNumJoints; ++i) header += ",q_meas_deg" + std::to_string(i);
+        // Appended last so the existing column indices are unchanged.
+        header += ",f_meas_x,f_meas_y,f_meas_z,f_age_us,f_count,f_fresh";
+        header += ",f_n,in_contact,vz";
+        header += ",f_used";
 
         kl::CsvLogger log("step1_loop.csv", header);
         log.reserve(samples.size());
-        char buf[768];
+        char buf[1024];
         for (size_t i = 0; i < samples.size(); ++i) {
             const Sample& s = samples[i];
             int n = std::snprintf(buf, sizeof(buf),
@@ -598,6 +1000,15 @@ int main() {
                 n += std::snprintf(buf + n, sizeof(buf) - static_cast<size_t>(n), ",%.6f", s.q_send_deg[j]);
             for (uint32_t j = 0; j < kl::kNumJoints; ++j)
                 n += std::snprintf(buf + n, sizeof(buf) - static_cast<size_t>(n), ",%.6f", s.q_meas_deg[j]);
+            n += std::snprintf(buf + n, sizeof(buf) - static_cast<size_t>(n),
+                ",%.6f,%.6f,%.6f,%.1f,%llu,%u",
+                s.f_meas_x, s.f_meas_y, s.f_meas_z, s.f_age_us,
+                static_cast<unsigned long long>(s.f_count),
+                static_cast<unsigned>(s.f_fresh));
+            n += std::snprintf(buf + n, sizeof(buf) - static_cast<size_t>(n),
+                ",%.6f,%u,%.6f,%u",
+                s.f_n, static_cast<unsigned>(s.in_contact), s.vz,
+                static_cast<unsigned>(s.f_used));
             log.add(std::string(buf));
         }
     }

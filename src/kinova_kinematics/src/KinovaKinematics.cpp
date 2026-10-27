@@ -27,8 +27,9 @@ namespace {
     }  // namespace
 
 // DH link lengths [SPEC] Kinova Gen3 kinematic parameters (record the User Guide ref).
-// joint_min_/max_: [SPEC] User Guide Table 39 for joints 2/4/6; ±2π sentinels for the
-// continuous joints — D-27: differs from SafetyFilter.hpp in value and sentinel.
+// joint_min_/max_: [SPEC] User Guide Table 39 for joints 2/4/6; ±1e9 sentinels for the
+// continuous joints — same sentinel and same values as SafetyBounds in SafetyFilter.hpp.
+// D-27's sentinel half closed 25 Oct 2026.
 KinovaKinematics::KinovaKinematics(double tool_offset_z):
     dh_params_{
             {{PI,   0.0,  0.0,    0.0},

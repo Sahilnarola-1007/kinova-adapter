@@ -261,16 +261,17 @@ inline constexpr uint32_t kNumJoints = 7;
 //
 // D-27 WARNING: this is one of SEVERAL copies of this table in the codebase
 // (KinovaKinematics.cpp, SafetyFilter.hpp, safety_filter.md, KinovaInterface.hpp,
-// and here). The manifest fix must collapse all of them. Note that
-// KinovaInterface.hpp currently marks joint 4 as unlimited, which disagrees with
-// this table and with the verified radian values — resolve before trusting either.
+// and here). The manifest fix must collapse all of them. The copies agree on which
+// joints are continuous; they differ only in the 3rd-4th decimal of the limit values,
+// a delta accepted on 25 Oct 2026 — it is the duplication, not the numbers, that D-27
+// still has open.
 struct JointLimitDeg { bool continuous; double abs_limit; };
 
 inline const JointLimitDeg kJointLimits[kNumJoints] = {
     {true,    0.0},   // J1 continuous
-    {false, 128.97},  // J2  ±2.2515 rad
+    {false, 128.97},  // J2  ±2.25095 rad
     {true,    0.0},   // J3 continuous
-    {false, 147.82},  // J4  ±2.5800 rad
+    {false, 147.82},  // J4  ±2.57995 rad
     {true,    0.0},   // J5 continuous
     {false, 120.30},  // J6  ±2.0996 rad
     {true,    0.0}    // J7 continuous
@@ -344,6 +345,14 @@ public:
         const double dt = next_dt();
         for (uint32_t i = 0; i < kNumJoints; ++i) {
             double target = cmd_deg[i];
+            // Commands arrive wrapped to [0, 360) on EVERY joint [SPEC — Kinova
+            // support, 4 Oct 2026]. A limited joint lives on a line inside
+            // (-180, +180), so its command is read as signed. Without this, a
+            // limited joint held at -90 is commanded 270 and driven a full turn
+            // the wrong way.
+            if (!kJointLimits[i].continuous && target > 180.0) {
+                target -= 360.0;
+            }
             if (enforce_limits_ && !kJointLimits[i].continuous) {
                 const double lim = kJointLimits[i].abs_limit;
                 target = std::clamp(target, -lim, lim);

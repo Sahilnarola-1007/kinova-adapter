@@ -30,7 +30,7 @@ TEST(VelocityTest, VelocityClipping) {
     auto* base = kinova.getBaseClientForTesting();
     auto twist = base->GetLastTwist();
 
-    EXPECT_DOUBLE_EQ(twist.twist.linear_x, 0.5);  ///999 clipped to 0.5
+    EXPECT_DOUBLE_EQ(twist.twist.linear_x, 0.2);  ///999 clipped to kMaxLinearVelocity = 0.2 m/s
 }
 
 TEST(VelocityTest, StopMotionZerosVelocity) {

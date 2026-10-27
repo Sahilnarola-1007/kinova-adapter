@@ -10,19 +10,27 @@ project(kinova_lowlevel LANGUAGES CXX)
 #   kinova_kinematics is an ament package exporting its targets through
 #   ament_export_targets(). Consuming it from a plain CMake project outside the
 #   workspace means hand-managing CMAKE_PREFIX_PATH, which breaks the
-#   "clone and colcon build" property. Being an ament package does NOT make the
-#   binary a ROS node — step1_loop has no rclcpp dependency and spins no node.
+#   "clone and colcon build" property.
+#
+# rclcpp is used ONLY by step1_loop's force helper thread (ForceSubscriber).
+# The control_cycle library and the ForceMailbox header stay ROS-free.
 #
 # Layout this file expects:
-#   include/kinova_lowlevel/ControlCycle.hpp   <- Sahil writes the chain
+#   include/kinova_lowlevel/ControlCycle.hpp   
 #   include/kinova_lowlevel/ActionSource.hpp
 #   include/kinova_lowlevel/CsvLogger.hpp
-#   src/ControlCycle.cpp                       <- Sahil writes the chain (1.3)
+#   include/kinova_lowlevel/MockSurface.hpp   <- spring surface + start pose (mock runs)
+#   include/kinova_lowlevel/ForceMailbox.hpp  <- lock-free force hand-off (header-only)
+#   include/kinova_lowlevel/ForceSubscriber.hpp
+#   src/ForceSubscriber.cpp
+#   src/ControlCycle.cpp                     
 #   src/ActionSource.cpp
 #   src/CsvLogger.cpp
 #   src/step1_loop.cpp
 #   tests/test_control_cycle.cpp
 #   tests/test_cyclic_smoke.cpp
+#   tests/test_contact_mock.cpp
+#   tests/test_force_mailbox.cpp
 #
 # The existing hardware-only src/low_level_feedback_loop.cpp is NOT built here.
 # It is the K-measurement rig and the evidence behind commanded-anchor
@@ -59,6 +67,8 @@ find_package(ament_cmake REQUIRED)
 find_package(kinova_kinematics REQUIRED)   # computeFK, computeJacobian, solveDLS, SafetyFilter
 find_package(kinova_wrapper REQUIRED)      # kortex_mock.hpp, or the real-SDK seam
 find_package(Eigen3 REQUIRED)
+find_package(rclcpp REQUIRED)              # step1_loop force helper thread only
+find_package(geometry_msgs REQUIRED)       # WrenchStamped on /wrench_raw
 
 # =============================================================================
 # control_cycle — the per-cycle chain, and NOTHING else
@@ -92,6 +102,7 @@ target_link_libraries(control_cycle PUBLIC
 add_executable(step1_loop
   src/step1_loop.cpp
   src/CsvLogger.cpp
+  src/ForceSubscriber.cpp
 )
 
 target_include_directories(step1_loop PRIVATE
@@ -100,6 +111,8 @@ target_include_directories(step1_loop PRIVATE
 
 target_link_libraries(step1_loop PRIVATE
   control_cycle
+  rclcpp::rclcpp
+  ${geometry_msgs_TARGETS}
   pthread
 )
 
@@ -179,6 +192,20 @@ if(BUILD_TESTING)
   ament_add_gtest(test_control_cycle tests/test_control_cycle.cpp)
   target_link_libraries(test_control_cycle control_cycle)
 
+  # Force mailbox: header-only, no ROS, no SDK. With ENABLE_TSAN=ON only this
+  # target is built with ThreadSanitizer. Use a separate build tree for it
+  # (build_tsan/), never the mock or hardware tree.
+  option(ENABLE_TSAN "Build test_force_mailbox with ThreadSanitizer" OFF)
+  ament_add_gtest(test_force_mailbox tests/test_force_mailbox.cpp)
+  target_include_directories(test_force_mailbox PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(test_force_mailbox pthread)
+  if(ENABLE_TSAN)
+    message(STATUS "kinova_lowlevel: test_force_mailbox built with ThreadSanitizer")
+    target_compile_options(test_force_mailbox PRIVATE -fsanitize=thread -g -O1)
+    target_link_options(test_force_mailbox PRIVATE -fsanitize=thread)
+  endif()
+
   # Transport-level smoke test: needs the mock's BaseCyclic layer.
   # ArmState is a process-wide singleton, so every test in here must open with
   # a k_api::mock_control::ScopedReset guard.
@@ -189,6 +216,15 @@ if(BUILD_TESTING)
       kinova_wrapper::kinova_wrapper
     )
     target_compile_definitions(test_cyclic_smoke PRIVATE USE_KORTEX_MOCK)
+
+    # Closed-loop contact tests: the chain against the mock servo and a spring
+    # surface. Same singleton rule as above; runContact() opens the guard.
+    ament_add_gtest(test_contact_mock tests/test_contact_mock.cpp)
+    target_link_libraries(test_contact_mock
+      control_cycle
+      kinova_wrapper::kinova_wrapper
+    )
+    target_compile_definitions(test_contact_mock PRIVATE USE_KORTEX_MOCK)
   endif()
 endif()
 

@@ -502,7 +502,8 @@ TEST_F(SafetyFilterTest, PositionRefusalAllowsMotionAwayFromLimit)
 TEST_F(SafetyFilterTest, ContinuousJointsNeverPositionRefuse)
 {
     // Joints 1, 3, 5, 7 (indices 0, 2, 4, 6) are continuous; an anchor past 2π
-    // must not trip a phantom limit (D-27: ±2π elsewhere would).
+    // must not trip a phantom limit. The ±1e9 sentinel is what guarantees that:
+    // a ±2π sentinel would refuse at 6.28 rad and move pos_refused_mask off 42.
     SafetyFilter f = make();
 
     Joint7 q_send = Joint7::Zero();

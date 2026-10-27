@@ -1126,6 +1126,7 @@ namespace kinova_wrapper
     // all joint angles within firmware limits.
     bool KinovaInterface::validateTrajectory(const std::vector<TrajectoryPoint> &waypoints) const
     {
+        if (waypoints.empty())
         {
             std::cerr << "Invalid trajectory! Waypoints are empty" << std::endl;
             return false;

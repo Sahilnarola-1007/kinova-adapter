@@ -195,8 +195,9 @@ class KinovaKinematics{
         std::array<DHParam,8> dh_params_;
 
         // Joint range used ONLY by jointLimitGradient (solveIK). Duplicates
-        // SafetyFilter.hpp with different values and different continuous-joint
-        // sentinels (±2π here, ±1e9 there) — D-27, single manifest required.
+        // SafetyFilter.hpp: both copies carry identical values and the same ±1e9
+        // continuous-joint sentinels, but they are still two copies — the
+        // duplication is tracked under D-27, single manifest required.
         // Not used for enforcement: Site 3 of the SafetyFilter is the only enforcer.
         std::array<double,7> joint_min_;
         std::array<double,7> joint_max_;

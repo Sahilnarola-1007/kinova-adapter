@@ -5,12 +5,18 @@
  * ── SafetyFilter ─────────────────────────────────────────────────────────────
  * Layer:   Below the contract (adapter), 1 kHz path
  * Side:    ACTION (transforms commanded quantities; never feeds back to the policy)
- * In:      Site 1 F*n [N], tool z · Site 2 twist [m/s, rad/s] TASK frame + ee_pos [m] BASE
+ * In:      Site 1 F*n [N], task z
+ *          · Site 2a twist [m/s, rad/s] TASK frame (speed limits)
+ *          · Site 2b twist [m/s, rad/s] BASE frame + ee_pos [m] BASE (workspace box)
  *          · Site 3 q̇ [rad/s] + q_send [rad], joint space
  * Out:     same quantity, clipped; reason codes; per-bound counters (O3 telemetry)
- * Frames:  Site 2 mixes a task-frame twist with a base-frame position — valid only
- *          near axis alignment (safety_filter.md, Limitations)
- * Fails:   non-finite input → zero output, NON_FINITE_REJECTED, counted once per site
+ * Frames:  every check runs in the frame where its bound is defined. Speed limits are
+ *          defined relative to the contact (tangential vs normal), so 2a takes the
+ *          task-frame twist; the workspace box is defined in the room, so 2b takes
+ *          the base-frame twist. The caller rotates task → base between 2a and 2b.
+ *          Exact for any task-frame tilt (split 24 Oct 2026; before that one call
+ *          took a base twist and was exact only while task z was vertical).
+ * Fails:   non-finite input → zero output, NON_FINITE_REJECTED, counted once per call
  * Ref:     safety_filter.md, design.md §5.6, D-04, D-09, D-27
  * ─────────────────────────────────────────────────────────────────────────────
  *
@@ -47,6 +53,30 @@ struct ForceFilterResult
     FilterReason  reason = FilterReason::PASS;
 };
 
+/// Site 2a result: speed limits on a TASK-frame twist.
+struct VelocityFilterResult
+{
+    Eigen::Matrix<double, 6, 1> twist = Eigen::Matrix<double, 6, 1>::Zero();   ///< TASK frame
+    double alpha = 1.0;   ///< Scale on task [vx, vy]
+    double beta  = 1.0;   ///< Scale on [wx, wy, wz]
+
+    // V_TAN_SCALED and/or OMEGA_SCALED, in that order
+    static constexpr int MAX_REASONS = 2;
+    std::array<FilterReason, MAX_REASONS> reasons = {
+        FilterReason::PASS, FilterReason::PASS
+    };
+    int num_interventions = 0;
+};
+
+/// Site 2b result: workspace refusal on a BASE-frame twist.
+struct WorkspaceFilterResult
+{
+    Eigen::Matrix<double, 6, 1> twist = Eigen::Matrix<double, 6, 1>::Zero();   ///< BASE frame
+    uint8_t      refused_mask = 0;   ///< bit 0/1/2 = base x/y/z linear component zeroed
+    FilterReason reason       = FilterReason::PASS;
+};
+
+/// Result of the legacy single-call Site 2 (clipCartesian). See its doc comment.
 struct CartesianFilterResult
 {
     Eigen::Matrix<double, 6, 1> twist = Eigen::Matrix<double, 6, 1>::Zero();
@@ -85,16 +115,17 @@ struct SafetyBounds
     // wrist F/T sensor mounted and calibrated (stated precondition of the stack).
     double f_n_max   = 15.0;    ///< [N] [DESIGN] within the 40 N Cartesian hard limit [SPEC]
 
-    // Site 2 — task frame
+    // Site 2a — TASK frame
     double v_tan_max = 0.15;    ///< [m/s] [DESIGN] within the 0.5 m/s hard limit [SPEC]
     double omega_max = 0.50;    ///< [rad/s] [DESIGN] within the 0.8727 rad/s hard limit [SPEC]
 
-    double ws_x_min = -0.5;     ///< Workspace box [m], BASE frame [DESIGN]
-    double ws_x_max =  0.5;
-    double ws_y_min = -0.5;
-    double ws_y_max =  0.5;
-    double ws_z_min =  0.05;
-    double ws_z_max =  0.70;
+    // Site 2b — BASE frame
+    double ws_x_min =  0.1;     ///< Workspace box [m], BASE frame [DESIGN]
+    double ws_x_max =  0.8;
+    double ws_y_min = -0.15;
+    double ws_y_max =  0.8;
+    double ws_z_min =  0.02;
+    double ws_z_max =  0.9;
 
     // Site 3 — joint space
     /// Per-joint velocity caps [rad/s]. [SPEC] Kortex actuator spec, Aug 2026; not confirmed
@@ -106,8 +137,9 @@ struct SafetyBounds
     }};
 
     /// Per-joint position limits [rad]. [SPEC] Kinova Gen3 User Guide Table 39.
-    /// Joints 1,3,5,7 are continuous: sentinel ±1e9 (never refuses). D-27: differs from
-    /// the ±2π sentinel and 4th-decimal values in KinovaKinematics.cpp; the measured
+    /// Joints 1,3,5,7 are continuous: sentinel ±1e9 (never refuses). KinovaKinematics.cpp
+    /// carries identical values and the same ±1e9 sentinels; the two are still separate
+    /// copies, and that duplication is tracked under D-27. The measured
     /// pos_refused_mask == 42 invariant holds only under this sentinel.
     std::array<double, 7> joint_pos_min = {{
         -1e9, -2.2515, -1e9, -2.5800, -1e9, -2.0996, -1e9
@@ -156,12 +188,32 @@ class SafetyFilter
 public:
     explicit SafetyFilter(const SafetyBounds& bounds);
 
-    /// Site 1: scale |F*n| to f_n_max, sign preserved. ACTION, pre-reflex. [N], tool z.
+    /// Site 1: scale |F*n| to f_n_max, sign preserved. ACTION, pre-reflex. [N], along task z (contact normal).
     ForceFilterResult clipForce(double f_n_desired) const;
 
-    /// Site 2: post-reflex twist, TASK frame [m/s, rad/s]. α on [vx,vy], β on [wx,wy,wz];
-    /// vz excluded from both norms (the reflex owns it). Workspace refusal on all axes
-    /// uses ee_pos_base, BASE frame [m].
+    /// Site 2a: speed limits on the post-reflex twist, TASK frame [m/s, rad/s].
+    /// α scales task [vx, vy] to v_tan_max; β scales [wx, wy, wz] to omega_max. Task vz
+    /// (index 2) is the contact normal, owned by the reflex and already bounded through
+    /// Site 1, so it is in neither norm and is never changed here. Must be called BEFORE
+    /// the task → base rotation: in base axes "tangential" is no longer x and y once the
+    /// task frame tilts.
+    VelocityFilterResult clipVelocity(
+        const Eigen::Matrix<double, 6, 1>& twist_task) const;
+
+    /// Site 2b: workspace refusal, BASE frame. Takes the twist AFTER the task → base
+    /// rotation and the tool position ee_pos_base [m]. Per base axis, an outward linear
+    /// component is zeroed and an inward one passes. Last resort on all three linear
+    /// axes, including any part of the reflex vz that points out of the box; angular
+    /// components are never touched.
+    WorkspaceFilterResult clipWorkspace(
+        const Eigen::Matrix<double, 6, 1>& twist_base,
+        const Eigen::Vector3d& ee_pos_base) const;
+
+    /// LEGACY single-call Site 2: clipVelocity then clipWorkspace on the SAME vector,
+    /// i.e. it treats one twist as both task and base. Correct only when task = base
+    /// axes. Not used by ControlCycle. Kept so test_safety_filter and
+    /// benchmark_safety_filter keep building until they move to the split calls;
+    /// delete it then. Behaviour identical to the pre-split implementation.
     CartesianFilterResult clipCartesian(
         const Eigen::Matrix<double, 6, 1>& twist_task,
         const Eigen::Vector3d& ee_pos_base) const;

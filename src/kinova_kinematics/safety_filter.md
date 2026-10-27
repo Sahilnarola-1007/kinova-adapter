@@ -4,6 +4,12 @@ Three-site safety filter for the Idea 5 adapter. **Layer: below the contract**, 
 ACTION side — between the frozen policy's action output and the commanded joint positions.
 Part of `kinova_kinematics`; summarised in `design.md` §5.6.
 
+**Site 2 was split on 24 Oct 2026** into a task-frame speed limit (2a, `clipVelocity`) and a
+base-frame workspace box (2b, `clipWorkspace`), called on either side of the task → base
+rotation. Each limit now runs in the frame where it is defined, so Site 2 is exact for any
+task-frame tilt. The old single call `clipCartesian` is kept as a legacy wrapper only until the
+test and benchmark move to the split calls; see *Verification*.
+
 **Decision (D-07) `[DESIGN]`:** engineered clipping with logged interventions. A formal barrier
 certificate (control barrier function) is future work — a swap behind the same interface, not a
 retrain. See `design_decisions.md`.
@@ -18,8 +24,9 @@ Provenance tags: `[MEASURED]` lab PC / hardware, run identified · `[SPEC]` vend
 The policy emits an action. Nothing guarantees that action is safe for *this* arm — the
 policy is frozen and knows nothing about this arm's joint limits or the table edge. The SafetyFilter is the component that makes the action executable on real
 hardware, and it does so at three points in the pipeline where a different kind of
-quantity is available to check: the raw force command, the assembled Cartesian twist, and
-the resulting joint rates. Its worst measured p99.9 is **≤ 40 ns per cycle** `[MEASURED, §Verification]`, 0.004 % of the
+quantity is available to check: the raw force command, the assembled Cartesian twist (speed
+in the task frame, position against the workspace box in the base frame), and the resulting
+joint rates. Its worst measured p99.9 is **≤ 40 ns per cycle** `[MEASURED, §Verification]`, 0.004 % of the
 1 kHz budget, so its cost is never an argument against making it stricter.
 
 Two things it deliberately does **not** do: it never touches `vz` as a magnitude bound
@@ -33,7 +40,7 @@ contract).
 
 ```
   ┌─────────────────────────────────────┐
-  │  Frozen policy  (~30 Hz)            │
+  │  Frozen policy  (rate: Block B)     │
   │  action = [F*n, vx, vy, wx, wy, wz] │
   └──────────────┬──────────────────────┘
                  │
@@ -43,37 +50,50 @@ contract).
        └─────────┬──────────┘
                  │ F*n_clipped + [vx, vy, wx, wy, wz]
                  │
-  ┌──────────────▼──────────────────────────────────┐
-  │  Admittance reflex          F/T sensor (500 Hz) │
-  │  own clamp + anti-windup ◄──── uses -fz         │
-  │  produces vz from F*n + measured wrench         │
-  └──────────────┬──────────────────────────────────┘
-                 │ vz
+  ┌──────────────▼───────────────────────────────────┐
+  │  Contact switch + reflex   F/T sensor (1000 Hz)  │
+  │  f_n = −(R_base_toolᵀ · z_task) · f_tool  ◄──────│
+  │  contact: PI on (F*n − f_n), clamp 0.02 m/s      │
+  │  no contact: approach speed if F*n > 0           │
+  └──────────────┬───────────────────────────────────┘
+                 │ vz  (task z = contact normal)
                  │
        ┌─────────▼──────────────────────────────────┐
-       │  Assemble twist, task frame                │
-       │  [vx, vy, vz_reflex, wx, wy, wz]           │
+       │  Assemble twist, TASK frame                │
+       │  [vx, vy, vz, wx, wy, wz]                  │
        └─────────┬──────────────────────────────────┘
                  │
        ┌─────────▼──────────────────────────────────┐
-       │  Site 2 — Cartesian       clipCartesian()  │
+       │  Site 2a — speed, TASK frame               │
+       │  clipVelocity()                            │
        │                                            │
        │  Group A:  α = min(1, v_tan_max / |v_tan|) │
-       │            scales [vx, vy] only            │
-       │                                            │
+       │            scales task [vx, vy] only       │
        │  Group B:  β = min(1, ω_max / |ω|)         │
        │            scales [wx, wy, wz] only        │
-       │                                            │
-       │  vz EXCLUDED from both norms               │
-       │                                            │
-       │  Workspace box: REFUSAL on all axes        │
-       │  (zero outward component, allow inward)    │
+       │  task vz EXCLUDED from both norms          │
        └─────────┬──────────────────────────────────┘
-                 │ twist_task_clipped
+                 │ twist_task_limited
                  │
        ┌─────────▼──────────────────────────────────┐
-       │  Rotate task → base frame                  │
-       │  then jointVelocityDLS()                   │
+       │  Rotate task → base                        │
+       │  linear and angular halves, same R         │
+       └─────────┬──────────────────────────────────┘
+                 │ twist_base
+                 │
+       ┌─────────▼──────────────────────────────────┐
+       │  Site 2b — workspace box, BASE frame       │
+       │  clipWorkspace()                           │
+       │                                            │
+       │  REFUSAL per base axis x, y, z:            │
+       │  tip outside a face → zero the outward     │
+       │  linear component, let inward pass.        │
+       │  Angular components never touched.         │
+       └─────────┬──────────────────────────────────┘
+                 │ twist_base_safe
+                 │
+       ┌─────────▼──────────────────────────────────┐
+       │  DLS at q_meas (J computed once)           │
        └─────────┬──────────────────────────────────┘
                  │ q̇ (7-vector, rad/s)
                  │
@@ -108,6 +128,23 @@ then the force command has already been turned into motion; a single filter at t
 could not enforce a joint limit, because the mapping from action to joint space is not
 known until the Jacobian is evaluated.
 
+### Why Site 2 has two halves
+
+Site 2 holds two bounds that are defined in different frames. "Tangential speed" is defined
+relative to the contact — perpendicular to the contact normal, which is task z. "Inside the
+box" is defined relative to the room — the base frame. So 2a runs on the task-frame twist
+before the rotation, and 2b on the base-frame twist after it.
+
+Before 24 Oct both ran in one call on the base-frame twist, with base z standing in for the
+contact normal. That is exact only while task z is parallel to base z (a horizontal surface,
+as in every hardware run to date). With the task frame tilted 30° about base y, task z =
+(0.5, 0, −0.866), a policy request of 0.20 m/s tangential and a reflex vz of 0.02 m/s came out
+as 0.171 m/s tangential (14 % over `v_tan_max`, while the counter logged the limit as enforced)
+and 0.003 m/s along the insertion axis (an 83 % cut of the reflex). After the split the same
+input gives 0.150 m/s and 0.020 m/s `[COMPUTED — scratch build of the split code, 24 Oct 2026]`.
+The fault appeared only when the filter actually scaled (α < 1), which is the worst time for
+a safety filter to be wrong.
+
 ---
 
 ## Two bound classes
@@ -132,12 +169,14 @@ requirement is written against both.
 
 ---
 
-## Why vz is excluded from Site 2
+## Why vz is excluded from Site 2a
 
 The normal-axis velocity `vz` is produced by the admittance reflex from `F*n` and the
-measured wrench. The reflex has its own velocity clamp and anti-windup.
+measured force projected on task z. The reflex has its own velocity clamp and anti-windup.
+"Normal axis" means **task** z; that is why the exclusion has to be applied in the task
+frame, before the rotation (*Why Site 2 has two halves*).
 
-If Site 2 included `vz` in the `|v|` norm, a large reflex output would push the norm over
+If Site 2a included `vz` in the `|v|` norm, a large reflex output would push the norm over
 `v_tan_max` and trigger scaling on `[vx, vy]` — throttling the tangential search to fix a
 normal-axis value the filter doesn't own. Worse, the reflex's PI would chase an
 unreachable force target (the filter silently reduces its commanded velocity), the
@@ -152,9 +191,19 @@ to the filter, because both are acting and neither logs the other's contribution
 
 The fix is structural: `vz` does not belong in a motion-control magnitude bound because
 the normal axis is force-controlled — the hybrid force/motion principle
-`[UNVERIFIED — Sahil must check the primary sources before citing any author]`. The workspace box is the only Site 2
-bound that touches `vz`, and it does so as a refusal (safety-of-last-resort), not a
+`[UNVERIFIED — Sahil must check the primary sources before citing any author]`. The workspace box (2b) is the only
+Site 2 bound that can touch `vz`, and it does so as a refusal (safety-of-last-resort), not a
 scaling.
+
+**How 2b can cut the reflex.** 2b works per **base** axis. With a tilted task frame, the
+reflex vz along task z has components on several base axes, e.g. for task z =
+(0.5, 0, −0.866) a vz of 0.020 m/s is (0.010, 0, −0.017) m/s in base. If the tip is already
+below `ws_z_min`, the −0.017 base-z part is zeroed and (0.010, 0, 0) remains — read back in
+the task frame, 0.005 m/s along the insertion axis and 0.0087 m/s sideways `[COMPUTED]`. This
+is deliberate: the box is the room's hard limit and outranks force regulation. It only happens
+when the tip is already outside the box, which is a fault, and every such cycle counts in
+`workspace_refused`. Practical rule: size the box so the socket, the full insertion depth and
+a margin are inside it.
 
 ---
 
@@ -171,11 +220,16 @@ D-09 open]` until the manifest mechanism lands (D-04); nothing is sourced from a
 
 ### Site 2 — Cartesian
 
-| Bound | Default | Units |
-|-------|---------|-------|
-| `v_tan_max` | 0.15 | m/s |
-| `omega_max` | 0.50 | rad/s |
-| Workspace box | ±0.5 x, ±0.5 y, 0.05–0.70 z | m, base frame |
+| Bound | Half | Default | Units | Frame |
+|-------|------|---------|-------|-------|
+| `v_tan_max` | 2a `clipVelocity` | 0.15 | m/s | task (x, y) |
+| `omega_max` | 2a `clipVelocity` | 0.50 | rad/s | frame-independent norm |
+| Workspace box | 2b `clipWorkspace` | 0.10–0.80 x, −0.15–0.80 y, 0.02–0.90 z | m | base |
+
+The box was widened on 7 Oct 2026 `[DESIGN, provisional]`. The earlier box (±0.5 x, ±0.5 y,
+0.05–0.70 z) excluded the arm's Home pose: the tool tip sits at x = 0.570 m there `[COMPUTED —
+computeFK on the logged start pose, run 1007_1556]`, 7 cm outside the old x face. What that did
+on hardware is recorded under *Hardware findings* below.
 
 Reference `[SPEC — Kinova Gen3 User Guide, spherical wrist; Sahil to record the table number]`:
 Cartesian hard limits 0.5 m/s linear, 0.8727 rad/s (50 °/s) angular, 40 N force, 15 N·m torque.
@@ -192,6 +246,13 @@ Our defaults are within these.
 Joints 1, 3, 5, 7 are continuous rotation (no position limit). In code the sentinel is
 ±1e9, not infinity, so any limit test must compare against the sentinel threshold rather
 than calling `isinf`.
+
+**Angle convention — a precondition on `clipJoint`.** The position limits are symmetric about
+zero, so `q_send` must be in the signed convention, (−π, +π]. Kortex reports and accepts joint
+positions wrapped to [0°, 360°) `[SPEC — Kinova support, 4 Oct 2026]`, so the caller converts.
+The 1 kHz loop (`kinova_lowlevel`, `step1_loop`) does it at one seam: wrapped → signed on every
+measured joint on the way in, signed → wrapped on every commanded joint on the way out. The
+filter cannot detect a violation of this precondition; see *Hardware findings*.
 
 Note `[SPEC]`: the User Guide also lists high-level control library velocity limits
 (Table 40: 79.64 °/s / 69.91 °/s general; Table 41: 50 °/s admittance). These are read as
@@ -218,22 +279,42 @@ count is a **finding** (bounds and training distribution disagree), not a bug to
 | Counter field | Fires when |
 |---------------|------------|
 | `force_scaled` | Site 1 clips F*n |
-| `v_tan_scaled` | Site 2 clips tangential velocity |
-| `omega_scaled` | Site 2 clips angular velocity |
-| `workspace_refused` | Site 2 refuses workspace boundary |
+| `v_tan_scaled` | Site 2a clips task-tangential velocity |
+| `omega_scaled` | Site 2a clips angular velocity |
+| `workspace_refused` | Site 2b refuses at a workspace face |
 | `joint_vel_scaled` | Site 3 uniformly scales q̇ |
 | `joint_pos_refused` | Site 3 refuses a joint position |
-| `non_finite_rejected` | Any site receives NaN or ±inf |
+| `non_finite_rejected` | Any call receives NaN or ±inf |
 
-`non_finite_rejected` increments **once per site**, so a run in which every cycle is
-poisoned reports 3 × cycles, not 1 × cycles. This is deliberate: it tells you *how many
-guards fired*, not how many cycles were bad, and a drop to 1× would mean a site had
-stopped guarding its input.
+`non_finite_rejected` increments **once per call that rejects its input**. It tells you *how
+many guards fired*, not how many cycles were bad; a drop would mean a guard had stopped
+guarding.
+
+- **Benchmark (legacy calls, each site fed its own poisoned input):** `clipCartesian` checks
+  finiteness once, before calling 2a and 2b, so the NON_FINITE scenario still counts
+  **3 × N** — unchanged by the split. When the benchmark moves to the split calls with every
+  input poisoned, it becomes **4 × N** (Site 1, 2a, 2b, Site 3); the assertion must be
+  re-derived then.
+- **Inside `ControlCycle`:** each site receives the previous site's cleaned output (a rejected
+  input becomes zero), so a bad value is counted where it first enters, not at every site
+  after it: a non-finite `f_des` at Site 1, a non-finite twist channel at 2a, a non-finite tool
+  position at 2b. A non-finite `q_meas` also makes the Jacobian non-finite, the DLS solve
+  fails, the cycle holds, and Site 3 is never reached.
+
+`WorkspaceFilterResult::refused_mask` (bit 0/1/2 = base x/y/z zeroed) is the 2b analogue of
+Site 3's mask. It is per call and not yet exposed by `ControlCycle`, so Site 2b refusals are
+still only counted, not logged per cycle.
 
 `JointFilterResult::pos_refused_mask` is a per-call bitmask, bit *j* set = joint *j*
 refused. It is not accumulated in the counter. Because joints 1, 3, 5, 7 are continuous
 rotation, **the mask can never legally exceed 42** (`0b0101010`, bits 1/3/5 = joints
 2/4/6). A larger value means a sentinel was treated as a real limit.
+
+In the 1 kHz loop the mask of the most recent cycle is exposed by
+`ControlCycle::lastPosRefusedMask()` and logged per cycle by `step1_loop` as the
+`pos_refused_mask` column (added 7 Oct 2026). The cumulative counter is reachable through
+`ControlCycle::interventions()`. Site 2b refusals are counted there but are not yet logged per
+cycle (see `refused_mask` above).
 
 ### Why `inf` was the dangerous case
 
@@ -261,14 +342,19 @@ benchmark exercises both flavours.
 4. **Thread safety: not required.** Called from the single 1 kHz thread.
 
 5. **Non-overlapping responsibility.** Each axis is owned by exactly one limiter.
-   The reflex owns vz. Site 2 owns vx, vy, ω. Site 3 owns joint velocity and position.
-   The workspace box is the only cross-cutting bound and it acts as refusal
+   The reflex owns task vz. Site 2a owns task vx, vy and ω. Site 3 owns joint velocity and
+   position. The workspace box (2b) is the only cross-cutting bound and it acts as refusal
    (safety-of-last-resort), not a competing controller.
 
 6. **Uniform scaling, never per-joint clipping.** Clipping joints independently changes
    the ratio between them, which changes the Cartesian direction the joint rates were
    solving for — the arm moves somewhere the policy did not ask to go. Uniform scaling by
    the single worst ratio preserves direction and only slows the motion.
+
+7. **Each bound runs in the frame where it is defined.** Contact-relative bounds (tangential
+   speed, normal-axis exclusion) in the task frame; room-relative bounds (workspace box) in the
+   base frame; joint bounds in joint space. The caller does the frame changes between sites;
+   the filter never sees a rotation matrix.
 
 ---
 
@@ -281,10 +367,37 @@ Site 2 norms, inward-motion allowance at the workspace faces, uniform-scaling ra
 preservation on Site 3, continuous-joint sentinel handling, and non-finite rejection at
 all three sites.
 
+Re-run after the workspace box change: `colcon test` on `kinova_kinematics` reports 47 tests,
+0 failures `[MEASURED — lab PC, hardware build tree, 7 Oct 2026]` (45 gtest cases plus the two
+binary-level CTest entries).
+
+**After the Site 2 split (24 Oct 2026).** The 28 cases still call the legacy `clipCartesian`,
+which is now `clipVelocity` then `clipWorkspace` on one vector. Checks run on a scratch build
+of the split code, outside the lab PC `[COMPUTED — 24 Oct 2026, -Wall -Wextra -Wpedantic, zero
+warnings]`:
+
+- Legacy `clipCartesian`, old vs new implementation, 200,000 random inputs including NaN and
+  inf: byte-identical twist, α, β, reason codes and counters. The existing cases therefore keep
+  their meaning.
+- 30° tilted task frame through 2a → rotate → 2b: tangential 0.150 m/s, task vz 0.020 m/s.
+- Tip below `ws_z_min`, tilted reflex vz: only the outward base-z component zeroed,
+  `refused_mask` = 0b100.
+- `ControlCycle::step` with a tilted task frame: solve OK, `v_tan_scaled` counted once.
+
+**Pending (deliberately deferred):** move `test_safety_filter.cpp` and
+`benchmark_safety_filter.cpp` to `clipVelocity` / `clipWorkspace`, add the tilted-frame and
+2b-mask cases as permanent tests, re-derive the NON_FINITE count, then delete the legacy
+wrapper. Re-run `colcon test` in both the mock and hardware trees.
+
 ### Latency benchmark — `benchmark_safety_filter.cpp`
 
 Times a full cycle (`clipForce` → `clipCartesian` → `clipJoint`) under four scenarios,
 because the filter has data-dependent branches and therefore no single worst case.
+
+**All timing numbers below were measured on the pre-split code (4 Sep 2026).** The split adds
+one function-call boundary on the Site 2 path and the benchmark still calls the legacy wrapper.
+No post-split latency is claimed until the benchmark is migrated and re-run under the same
+protocol.
 
 | Scenario | What it exercises |
 |----------|-------------------|
@@ -371,11 +484,74 @@ All four scenarios pass, exit 0. What each result establishes:
 
 ---
 
+## Hardware findings — 6–7 October 2026
+
+First runs of the filter inside the 1 kHz loop on the arm, free space, scripted motion
+(`ScriptedSource`: vx 0.02 m/s at 0.2 Hz, vy 0.02 m/s at 0.3 Hz, wx 0.05 rad/s at 0.15 Hz,
+wz 0.10 rad/s at 0.25 Hz; task frame = base frame; start at the Home pose). Run folders are
+under `results/step3_hw/scripted_action/`.
+
+### A directional refusal on a state that is already outside its bound is a one-way valve
+
+Both refusals pass inward motion on purpose, so that an arm that has left the bound can come
+back. The consequence: if the state *starts* outside the bound, every outward command is
+zeroed, every inward command passes, and a commanded oscillation turns into one-signed travel.
+Nothing faults and nothing looks wrong cycle by cycle. This happened at two sites in the same
+run, `1006_1503_repeat_poseA_25s_expect_fault` (23,654 cycles before the arm faulted):
+
+| Site | State outside its bound | What the arm did `[MEASURED — computeFK on logged q_meas]` |
+|------|-------------------------|-----------------------------------------------------------|
+| Site 2, workspace x | Tip at x = 0.570 m against `ws_x_max` = 0.50 m | Tip travelled −13.1 cm in x. Commanded: 0 → +3.2 cm → 0, never negative. |
+| Site 3, joint 4 | `q_send` seeded wrapped: 229.998° (4.01 rad) read against a +2.58 rad limit | `q_send` for joint 4 increased on 0 of 23,653 cycles and travelled −22.43°, ending 4.6° past its −147.82° limit, where the arm faulted. The tip fell 7.6 cm in z, an axis that was never commanded. |
+
+The y axis tracked correctly throughout: the tip was inside the y faces, and joint 4 contributes
+nothing to y at this pose.
+
+Attribution `[COMPUTED — independent Python reimplementation of FK, Jacobian, DLS, the three
+filter sites, the scripted source and a first-order servo, τ = 15.7 ms, λ = 0.05]`: with both
+mechanisms present the model reproduces the logged run to within 0.07 cm at the tip and 0.015°
+on joint 4 over all 23,654 cycles. In the model the workspace refusal fires on 7,546 cycles
+(cycles 77 to 12,550) and the joint 4 refusal on 8,832. Those two counts are model output — the
+6 Oct log carried neither a per-cycle mask nor the counter.
+
+The second case is an angle-convention error, not a filter defect: the directional test is
+correct and is unchanged. It is recorded here because the filter is where it showed.
+
+### After the two corrections
+
+Signed convention at the loop seam, workspace box widened. Same pose, same scripted source:
+
+| Run | Cycles | `pos_refused_mask` ≠ 0 | Tip x / y / z range [cm from start] | Result |
+|-----|-------:|-----------------------:|-------------------------------------|--------|
+| `1007_1556_signed_ws080_poseA_25s` | 25,000 | 0 | −0.10…+3.08 / −0.01…+2.45 / −0.17…0.00 | completed, no fault |
+| `1007_1616_signed_ws080_poseA_60s` | 60,000 | 0 | −0.23…+3.08 / −0.01…+2.46 / −0.34…0.00 | completed, no fault |
+
+Mask and completion `[MEASURED — step1_loop log]`; tip ranges `[MEASURED — computeFK on logged
+q_meas]`. Joint 4 moved in both directions (12,402 cycles positive, 12,514 negative in the 25 s
+run). The tip stayed between x = 0.567 and 0.600 m, y = 0.001 and 0.026 m, z = 0.430 and
+0.434 m over the 60 s run — inside the box on every axis, so the workspace refusal had nothing
+to fire on. The Site 2 counter itself was not printed in these runs.
+
+The y peak of 2.45 cm against 2.12 cm commanded is not a filter effect; it is the DLS damping
+at λ = 0.05 (`design.md` §8.6).
+
+---
+
 ## Limitations and future work
 
-- **Workspace box uses base-frame position but zeros task-frame velocity.** Correct
-  only when the two frames are roughly axis-aligned `[DESIGN]` (insertion on a horizontal
-  surface). Verify if the task frame rotates significantly from base.
+- **Frame mixing — closed 24 Oct 2026.** Before the split, the box compared base-frame
+  position with base-frame velocity correctly, but the speed limit used base x/y as
+  "tangential", which was wrong for any tilted task frame. Fixed by the 2a/2b split
+  (*Why Site 2 has two halves*).
+
+- **2b can cut the reflex when the tip is outside the box.** With a tilted task frame, zeroing
+  an outward base component removes part of the reflex vz and adds sideways motion. Deliberate
+  (last resort), counted, and avoided in practice by sizing the box with margin around the
+  socket and insertion depth. See *Why vz is excluded from Site 2a*.
+
+- **The split assumes task z is the contact normal** and that `R_base_task` is a proper
+  rotation. The filter cannot check either; `ControlCycle::setTaskFrame` documents it as the
+  caller's responsibility.
 
 - **Formal barrier certificate (future work).** The current implementation is engineered
   clipping (D-07). A barrier-function filter would be a swap behind the same `SafetyFilter`
@@ -385,9 +561,20 @@ All four scenarios pass, exit 0. What each result establishes:
 - **Bound values:** genuinely blocked on the trained action distribution. The filter
   is built now with the struct; values land after training (D-09).
 
-- **D-27 — joint limit drift.** The limits differ between `KinovaKinematics.cpp`
-  (2.2497, 2.5795, 2.0996311) and `SafetyFilter.hpp` (2.2515, 2.5800, 2.0996). Two
-  sources of truth for one physical fact. A single manifest is required.
+- **D-27 — joint limits duplicated.** The limits are written twice, in `KinovaKinematics.cpp`
+  and in `SafetyFilter.hpp`: two sources of truth for one physical fact. As of 7 Oct 2026 the
+  two copies agree (±2.2515, ±2.5800, ±2.0996 rad on joints 2/4/6; ±1e9 sentinels on the
+  continuous joints), but nothing enforces that. A single manifest is required.
+
+- **A refusal on a state already outside its bound is silent and one-directional.** See
+  *Hardware findings*. Two consequences for the caller: the start state has to be inside every
+  refusal bound for commanded motion to be reproduced, and a refusal that is not logged per
+  cycle is indistinguishable from drift. Site 3's mask is logged per cycle; Site 2's refusal is
+  only counted.
+
+- **Site 3 trusts the angle convention of `q_send`.** Limits are symmetric about zero and the
+  filter has no way to tell a wrapped angle from a signed one. The conversion is the caller's
+  job (see *Bounds table*, Site 3).
 
 - **Position refusal bounds the commanded setpoint, not the measured joint.** `clipJoint`
   checks `q_send + q̇·dt` against the limit, `dt = pos_lookahead_dt` = 1 ms `[DESIGN]`. Under
@@ -401,10 +588,11 @@ All four scenarios pass, exit 0. What each result establishes:
   against `limit − ε`, rather than a change of horizon. If ε = 0 the current check stands
   unchanged and the `stop_horizon_s` rename is dropped.
 
-- **Low-level limit enforcement `[UNVERIFIED]`.** Whether the arm's own firmware refuses an
-  out-of-limit position command in low-level servoing mode is not established. Three
-  routes: grep the SDK headers for fault codes, ask Kinova, or an empirical test on joint
-  4. Until then the filter is assumed to be the only enforcement.
+- **Low-level limit enforcement — answered.** The firmware does not apply joint position
+  limits in low-level servoing: "Joint limits is a high level control feature that won't be
+  applied in low level" `[SPEC — Kinova support, 4 Oct 2026]`. Consistent with the 6 Oct run,
+  where joint 4 was commanded 4.6° past its limit before the arm faulted `[MEASURED]`. Site 3
+  is the only enforcement of the position limits on this path.
 
 - **Sustained-intervention flag.** Sustained admittance scaling drives integrator
   divergence. Whether the filter should raise a status flag on sustained intervention (as
@@ -417,12 +605,18 @@ All four scenarios pass, exit 0. What each result establishes:
 | File | Purpose |
 |------|---------|
 | `SafetyFilter.hpp` | Interface — types, bounds struct, class declaration |
-| `SafetyFilter.cpp` | Implementation — three clip site methods |
-| `tests/test_safety_filter.cpp` | 28 GTest cases |
-| `tests/benchmark_safety_filter.cpp` | Four-scenario latency benchmark with counter self-checks |
+| `SafetyFilter.cpp` | Implementation — `clipForce`, `clipVelocity`, `clipWorkspace`, `clipJoint`, plus the legacy `clipCartesian` wrapper |
+| `tests/test_safety_filter.cpp` | 28 GTest cases (legacy Site 2 call; migration pending) |
+| `tests/benchmark_safety_filter.cpp` | Four-scenario latency benchmark with counter self-checks (legacy Site 2 call; migration pending) |
 | `safety_filter.md` | This document — architecture, rationale, bounds, results |
 
 ---
 
-*Last updated: 11 September 2026 — documentation audit (provenance tags, clock floor withdrawn,
-test count corrected to 28). Benchmark closed 4 Sep 2026, Phase 0 Step 6.4.*
+*Last updated: 24 October 2026 — Site 2 split into 2a `clipVelocity` (task frame) and 2b
+`clipWorkspace` (base frame); data flow, bounds, counter, design rules, verification and
+limitations updated; reflex input now the projected task-normal force; F/T rate 1000 Hz.
+Previous: 7 October 2026 — workspace box widened; first hardware findings recorded;
+angle-convention precondition on Site 3 stated; firmware limit question closed; D-27 wording
+corrected to the current code. Previous: 11 September 2026 — documentation audit (provenance
+tags, clock floor withdrawn, test count corrected to 28). Benchmark closed 4 Sep 2026, Phase 0
+Step 6.4.*

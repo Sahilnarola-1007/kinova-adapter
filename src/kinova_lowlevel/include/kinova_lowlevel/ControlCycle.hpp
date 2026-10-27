@@ -15,7 +15,8 @@
  * a threshold moves.
  *
  * The chain in one line:
- *   force -> reflex -> twist -> clip -> rotate to base -> DLS -> clip -> integrate
+ *   FK -> project force -> reflex -> twist -> speed limits (task) -> rotate to
+ *      base -> workspace box (base) -> DLS -> joint limits -> integrate
  *
  * Ownership: ControlCycle owns its KinovaKinematics and SafetyFilter by value.
  * The filter is owned rather than borrowed because its InterventionCounter
@@ -25,10 +26,13 @@
 
 #include "kinova_kinematics/KinovaKinematics.hpp"
 #include "kinova_kinematics/SafetyFilter.hpp"
+#include "admittance_controller/force_controller_pi.hpp"
 
 #include <eigen3/Eigen/Dense>
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 
 namespace kinova_lowlevel {
 
@@ -68,6 +72,11 @@ struct CycleResult {
     std::array<double, kNumJoints> q_send{};   ///< [rad] commanded joint positions
     double w     = 0.0;                        ///< manipulability; NaN if J non-finite
     bool   ik_ok = false;
+    double vz    = 0.0;                        ///< [m/s] task-z velocity chosen by the switch, before the safety filter
+    bool   in_contact = false;                 ///< contact state after this cycle's force sample
+    double f_n   = std::numeric_limits<double>::quiet_NaN();
+                                               ///< [N] measured force along the task-frame contact normal,
+                                               ///< positive = pressing. NaN if the force sample was non-finite.
 };
 
 class ControlCycle {
@@ -97,34 +106,63 @@ public:
      *                 wrapped to (−π, +π]; FK and the Jacobian are built from
      *                 sines and cosines, so no unwrapping is needed here.
      * @param action   The policy action, TASK frame.
-     * @param f_n_meas [N] measured contact force along the task-frame contact
-     *                 normal, already sign-corrected: positive means pressing
-     *                 into the surface, matching Action::f_des. The raw sensor
-     *                 reads negative on contact; that flip happens once, at the
-     *                 sensor adapter, so this chain has exactly one sign
-     *                 convention.
+     * @param f_tool   [N] measured force, raw sensor sign, expressed in the
+     *                 tool frame of computeFK: the force the environment exerts
+     *                 ON the tool. Pressing the tool toward the flange reads
+     *                 negative z (verified 16 Oct 2026). Tare is the caller's
+     *                 responsibility; no offset is removed here.
+     *
+     *                 step() turns this into the scalar the reflex uses:
+     *                     f_n = -(R_base_tool^T * z_task) . f_tool
+     *                 where z_task is task +z in base axes, so
+     *                 R_base_tool^T * z_task is the press direction in tool
+     *                 axes. The minus sign is the ONLY sign flip on the force
+     *                 path, and it lives here, next to the projection it
+     *                 belongs to. Task +z points into the surface and the
+     *                 surface pushes back along -z_task, so f_n > 0 means
+     *                 pressing, matching Action::f_des.
+     *
+     *                 Any non-finite component makes f_n non-finite: vz is held
+     *                 at zero and the contact state is left as it was.
      * @param dt       [s] integration step, one loop period.
      */
     CycleResult step(const std::array<double, kNumJoints>& q_meas,
                      const Action& action,
-                     double f_n_meas,
+                     const Eigen::Vector3d& f_tool,
                      double dt);
 
     /**
      * @brief Set the task frame: the rotation that carries task-frame axes into
-     *        base coordinates.
+     *        base coordinates. Task +z is the press direction, into the surface.
      *
-     * The task frame is latched from the end-effector pose at first contact with
-     * the socket and held fixed for the rest of the insertion, so the contact
-     * normal stays tied to the socket rather than drifting with the tool. The
-     * decision of WHEN to latch belongs to the phase logic above this class;
-     * ControlCycle only stores what it is given and applies it every cycle.
+     * The frame describes the TARGET, not the tool: it comes from the target's
+     * pose (a taught surface or socket pose now, a perception estimate later)
+     * and is frozen once contact starts, so the contact normal stays tied to the
+     * target rather than drifting with the tool. Which frame to use, and when to
+     * set it, belongs to the layer above this class; ControlCycle only stores
+     * what it is given and applies it every cycle. A frame that is not a proper
+     * rotation is the caller's error and is not checked here.
      *
      * Defaults to identity, which makes the task frame the base frame.
      */
     void setTaskFrame(const Eigen::Matrix3d& R_base_task) {
         R_base_task_ = R_base_task;
     }
+
+    /**
+     * @brief Measured force along task +z at configuration q, positive = pressing.
+     *
+     * The same projection step() applies (one implementation, one sign flip),
+     * offered separately so a caller can check the reading before the loop
+     * starts — for example, that a freshly tared sensor reads near zero in
+     * free space. Not for the 1 kHz path: it runs its own FK.
+     *
+     * @param q      [rad] joint configuration.
+     * @param f_tool [N] raw sensor reading, tool frame of computeFK.
+     * @return f_n [N]; non-finite if any input is non-finite.
+     */
+    double measuredNormalForce(const std::array<double, kNumJoints>& q,
+                               const Eigen::Vector3d& f_tool) const;
 
     /// Current task frame, as set by setTaskFrame().
     const Eigen::Matrix3d& taskFrame() const { return R_base_task_; }
@@ -134,21 +172,36 @@ public:
         return filter_.interventions();
     }
 
-    // ControlCycle.hpp, public
-   uint8_t lastPosRefusedMask() const { return last_pos_refused_mask_; }
+    /// Joints Site 3 position-refused in the last step(); bit j = joint j.
+    uint8_t lastPosRefusedMask() const { return last_pos_refused_mask_; }
+
+    /// Reflex gains. kp [m/s per N], ki [m/s per N.s].
+    void setReflexGains(double kp, double ki) {
+        force_pi_ = admittance::ForceControllerPI(kp, ki, 0.001, kReflexVzMax);
+    }
+
+    /// True while the measured force says the tool is touching the surface.
+    bool inContact() const { return in_contact_; }
+
+    void setApproachSpeed(double v) { approach_vz_ = v; }
 
 private:
     /**
      * @brief Turn a force error into a velocity along the contact normal.
      *
-     * Step 1 holds this at zero: the chain is wired end to end so the measured
-     * cycle cost is the real one, and bringing the reflex to life is a change of
-     * body rather than a change of shape. Non-const and taking dt because the
-     * admittance law it will become carries state across cycles.
+     * A PI law on (f_n_des - f_n_meas). Non-const and taking dt because the
+     * integral term carries state across cycles.
      *
      * @return vz [m/s], TASK frame, along the contact normal.
      */
     double admittanceReflex(double f_n_des, double f_n_meas, double dt);
+
+    /**
+     * @brief f_n = -(R_base_tool^T * z_task) . f_tool — the only sign flip on the
+     *        force path. See step() for the derivation.
+     */
+    double projectNormal(const Eigen::Matrix3d& R_base_tool,
+                         const Eigen::Vector3d& f_tool) const;
 
     /// [rad] The integrator state: the joint target actually commanded.
     std::array<double, kNumJoints> q_send_{};
@@ -160,9 +213,24 @@ private:
     SafetyFilter     filter_;
     double           lambda_;
 
-    // ControlCycle.hpp, private
+    // Kept between calls so the caller can log which joints were refused. A
+    // refusal does not fail the cycle, so it is not visible in CycleResult's
+    // ik_ok; without this the joint simply stops and nothing records why.
     uint8_t last_pos_refused_mask_ = 0;
     
+    // Contact switch with two thresholds: on at f_on_, off at the lower f_off_.
+    double f_on_  = 1.0;   // [N]
+    double f_off_ = 0.5;   // [N]
+    bool   in_contact_ = false;
+
+    // Approach speed along task +z (into the surface) while not in contact.
+    double approach_vz_ = 0.002;   // [m/s]
+
+    // Reflex: the PI from the admittance controller. kp = 0.0003 m/s per N,
+    // ki = 0, output limit 0.02 m/s. Its constructor dt is not used here:
+    // step() passes the real dt on every call.
+    static constexpr double kReflexVzMax = 0.02;   // [m/s]
+    admittance::ForceControllerPI force_pi_{0.0003, 0.0, 0.001, kReflexVzMax};
 };
 
 }  // namespace kinova_lowlevel

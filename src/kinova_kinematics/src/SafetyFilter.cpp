@@ -53,15 +53,14 @@ ForceFilterResult SafetyFilter::clipForce(double f_n_desired) const
     return result;
 }
 
-// ── Site 2: clipCartesian ────────────────────────────────────────────────────
+// ── Site 2a: clipVelocity (TASK frame) ───────────────────────────────────────
 
-CartesianFilterResult SafetyFilter::clipCartesian(
-    const Eigen::Matrix<double, 6, 1>& twist_task,
-    const Eigen::Vector3d& ee_pos_base) const
+VelocityFilterResult SafetyFilter::clipVelocity(
+    const Eigen::Matrix<double, 6, 1>& twist_task) const
 {
-    CartesianFilterResult result;
+    VelocityFilterResult result;
 
-        if (!twist_task.allFinite() || !ee_pos_base.allFinite())
+    if (!twist_task.allFinite())
     {
         result.twist.setZero();
         result.alpha = 0.0;
@@ -75,7 +74,9 @@ CartesianFilterResult SafetyFilter::clipCartesian(
     result.twist = twist_task;
     int reason_idx = 0;
 
-    // Group A: tangential [vx, vy] only — vz is reflex-owned and never scaled here
+    // Group A: task-tangential [vx, vy] only. Task vz is the contact normal: the reflex
+    // owns it and Site 1 already bounds what drives it, so a second limiter here would
+    // put two limiters in series on one axis.
     const double vx = twist_task(0);
     const double vy = twist_task(1);
     const double v_tan_mag = std::sqrt(vx * vx + vy * vy);
@@ -90,7 +91,8 @@ CartesianFilterResult SafetyFilter::clipCartesian(
         ++counter_.v_tan_scaled;
     }
 
-    // Group B: angular velocity [wx, wy, wz]
+    // Group B: angular velocity [wx, wy, wz]. |ω| does not depend on the frame, but it is
+    // limited here so that all speed limits live in one place.
     const double wx = twist_task(3);
     const double wy = twist_task(4);
     const double wz = twist_task(5);
@@ -107,34 +109,87 @@ CartesianFilterResult SafetyFilter::clipCartesian(
         ++counter_.omega_scaled;
     }
 
-    // Workspace box: REFUSAL, per axis — zero the outward component, let inward pass
-    // (otherwise an arm that drifts out is trapped). Position is BASE frame, twist is
-    // TASK frame: valid only near axis alignment (safety_filter.md, Limitations).
-    bool ws_hit = false;
+    return result;
+}
 
-    if (ee_pos_base.x() < bounds_.ws_x_min && result.twist(0) < 0.0)
-        { result.twist(0) = 0.0; ws_hit = true; }
-    else if (ee_pos_base.x() > bounds_.ws_x_max && result.twist(0) > 0.0)
-        { result.twist(0) = 0.0; ws_hit = true; }
+// ── Site 2b: clipWorkspace (BASE frame) ──────────────────────────────────────
 
-    if (ee_pos_base.y() < bounds_.ws_y_min && result.twist(1) < 0.0)
-        { result.twist(1) = 0.0; ws_hit = true; }
-    else if (ee_pos_base.y() > bounds_.ws_y_max && result.twist(1) > 0.0)
-        { result.twist(1) = 0.0; ws_hit = true; }
+WorkspaceFilterResult SafetyFilter::clipWorkspace(
+    const Eigen::Matrix<double, 6, 1>& twist_base,
+    const Eigen::Vector3d& ee_pos_base) const
+{
+    WorkspaceFilterResult result;
 
-    // The only place vz is touched: workspace refusal is last-resort on ALL axes
-    if (ee_pos_base.z() < bounds_.ws_z_min && result.twist(2) < 0.0)
-        { result.twist(2) = 0.0; ws_hit = true; }
-    else if (ee_pos_base.z() > bounds_.ws_z_max && result.twist(2) > 0.0)
-        { result.twist(2) = 0.0; ws_hit = true; }
-
-   
-    if (ws_hit)
+    if (!twist_base.allFinite() || !ee_pos_base.allFinite())
     {
-        result.reasons[reason_idx++] = FilterReason::WORKSPACE_REFUSED;
-        ++result.num_interventions;
+        result.twist.setZero();
+        result.reason = FilterReason::NON_FINITE_REJECTED;
+        ++counter_.non_finite_rejected;
+        return result;
+    }
+
+    result.twist = twist_base;
+
+    // REFUSAL, per base axis: zero the outward component, let inward pass, otherwise an
+    // arm that drifts out is trapped. Position and twist are both BASE frame here, so
+    // "outward" is read correctly whatever the task-frame orientation.
+    const std::array<double, 3> lo = {bounds_.ws_x_min, bounds_.ws_y_min, bounds_.ws_z_min};
+    const std::array<double, 3> hi = {bounds_.ws_x_max, bounds_.ws_y_max, bounds_.ws_z_max};
+
+    for (int a = 0; a < 3; ++a)
+    {
+        const double p = ee_pos_base(a);
+        const double v = result.twist(a);
+        if ((p < lo[a] && v < 0.0) || (p > hi[a] && v > 0.0))
+        {
+            result.twist(a) = 0.0;
+            result.refused_mask |= static_cast<uint8_t>(1u << a);
+        }
+    }
+
+    if (result.refused_mask != 0)
+    {
+        result.reason = FilterReason::WORKSPACE_REFUSED;
         ++counter_.workspace_refused;
     }
+
+    return result;
+}
+
+// ── Site 2 legacy: clipCartesian ─────────────────────────────────────────────
+// Composition of 2a and 2b on one vector. Kept only for test_safety_filter and
+// benchmark_safety_filter (see header). The joint finite check is done here, first,
+// so a non-finite input is counted ONCE, exactly as before the split.
+
+CartesianFilterResult SafetyFilter::clipCartesian(
+    const Eigen::Matrix<double, 6, 1>& twist_task,
+    const Eigen::Vector3d& ee_pos_base) const
+{
+    CartesianFilterResult result;
+
+    if (!twist_task.allFinite() || !ee_pos_base.allFinite())
+    {
+        result.twist.setZero();
+        result.alpha = 0.0;
+        result.beta  = 0.0;
+        result.reasons[0] = FilterReason::NON_FINITE_REJECTED;
+        result.num_interventions = 1;
+        ++counter_.non_finite_rejected;
+        return result;
+    }
+
+    const VelocityFilterResult  vel = clipVelocity(twist_task);
+    const WorkspaceFilterResult ws  = clipWorkspace(vel.twist, ee_pos_base);
+
+    result.twist = ws.twist;
+    result.alpha = vel.alpha;
+    result.beta  = vel.beta;
+    int reason_idx = 0;
+    for (int i = 0; i < vel.num_interventions; ++i)
+        result.reasons[reason_idx++] = vel.reasons[i];
+    if (ws.reason == FilterReason::WORKSPACE_REFUSED)
+        result.reasons[reason_idx++] = FilterReason::WORKSPACE_REFUSED;
+    result.num_interventions = reason_idx;
 
     return result;
 }

@@ -212,7 +212,10 @@ private:
     std::atomic<bool>  e_stop_active_{false}; // lock-free e-stop flag
 
     // =========================================================================
-    // Joint limits — queried from robot during connect()
+    // Joint limits — hard-coded here, NOT read back from the robot. Nothing in this
+    // package ever assigns these two vectors, and connect() does not query Kortex for
+    // them, so the initialisers below are the only values that ever apply. They are
+    // advisory: the only enforcer on the 1 kHz path is SafetyFilter Site 3.
     // Stored in DEGREES (Kortex convention). Conversion happens in public methods.
     // Joints 1,3,5,7: No limts
     // Joints 2,4,6: actual firmware limits
@@ -255,7 +258,7 @@ private:
     bool validateTrajectory(const std::vector<TrajectoryPoint> & waypoints) const;
 
     //Velocity command related constant
-    static constexpr double kMaxLinearVelocity=0.2;  // 0.5m/s
+    static constexpr double kMaxLinearVelocity=0.2;  // 0.2 m/s
     static constexpr double kMaxAngularVelocity=40;  // 40 deg/s
 
     //conservative starting values accorting to lab setup- You can change according to your arm lab setup
