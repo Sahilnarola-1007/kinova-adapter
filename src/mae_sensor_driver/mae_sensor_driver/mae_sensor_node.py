@@ -17,7 +17,8 @@ Lifecycle transitions:
   on_cleanup:    Release all resources.
   on_shutdown:   Emergency stop stream + disconnect.
 
-Parameters:
+Parameters
+----------
   sensor_ip           (string)  — Splitter IP address         [default: 192.168.1.11]
   sensor_port         (int)     — Splitter UDP port            [default: 10547]
   sampling_period_us  (int)     — Sensor sample period in µs   [default: 1000 → 1kHz]
@@ -30,26 +31,26 @@ Services:
 
 Author:  Sahil Narola
 Date:    May 2026
+
 """
 
 import threading
 
+from geometry_msgs.msg import WrenchStamped
+import mae_fts_sdk as mae
 import rclpy
 from rclpy.lifecycle import Node as LifecycleNode
 from rclpy.lifecycle import State, TransitionCallbackReturn
-from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
-from geometry_msgs.msg import WrenchStamped
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Trigger
-
-import mae_fts_sdk as mae
 
 
 class MaeSensorNode(LifecycleNode):
     """ROS2 lifecycle node that streams from the MAE SensuReal F/T sensor."""
 
     def __init__(self):
-        super().__init__("mae_sensor_node")
-        self.get_logger().info("MaeSensorNode created (UNCONFIGURED).")
+        super().__init__('mae_sensor_node')
+        self.get_logger().info('MaeSensorNode created (UNCONFIGURED).')
 
         # These are set in on_configure
         self._comm = None           # mae UdpCommunication handle
@@ -72,27 +73,27 @@ class MaeSensorNode(LifecycleNode):
     #   - No streaming (that's on_activate)
     # ================================================================
     def on_configure(self, state: State) -> TransitionCallbackReturn:
-        self.get_logger().info("Configuring...")
+        self.get_logger().info('Configuring...')
 
         # --- 1. Declare parameters ---
-        self.declare_parameter("sensor_ip", "192.168.1.11")
-        self.declare_parameter("sensor_port", 10547)
-        self.declare_parameter("sampling_period_us", 1000)   # 1kHz
-        self.declare_parameter("publish_rate_hz", 1000.0)
-        self.declare_parameter("auto_bias", True)
-        self.declare_parameter("frame_id", "sensor_frame")
+        self.declare_parameter('sensor_ip', '192.168.1.11')
+        self.declare_parameter('sensor_port', 10547)
+        self.declare_parameter('sampling_period_us', 1000)   # 1kHz
+        self.declare_parameter('publish_rate_hz', 1000.0)
+        self.declare_parameter('auto_bias', True)
+        self.declare_parameter('frame_id', 'sensor_frame')
 
         # --- 2. Create UDP communication object ---
-        ip = self.get_parameter("sensor_ip").value
-        port = self.get_parameter("sensor_port").value
+        ip = self.get_parameter('sensor_ip').value
+        port = self.get_parameter('sensor_port').value
 
         try:
             self._comm = mae.UdpCommunication(
                 ip_address=ip, port=port, timeout_sec=2
             )
-            self.get_logger().info(f"UDP target: {ip}:{port}")
+            self.get_logger().info(f'UDP target: {ip}:{port}')
         except Exception as e:
-            self.get_logger().error(f"Failed to create UdpCommunication: {e}")
+            self.get_logger().error(f'Failed to create UdpCommunication: {e}')
             return TransitionCallbackReturn.FAILURE
 
         # --- 3. Create publisher ---
@@ -105,15 +106,15 @@ class MaeSensorNode(LifecycleNode):
             depth=5,
         )
         self._publisher = self.create_publisher(
-            WrenchStamped, "wrench_raw", qos
+            WrenchStamped, 'wrench_raw', qos
         )
 
         # --- 4. Create tare service ---
         self._tare_srv = self.create_service(
-            Trigger, "~/tare", self._tare_callback
+            Trigger, '~/tare', self._tare_callback
         )
 
-        self.get_logger().info("Configured successfully.")
+        self.get_logger().info('Configured successfully.')
         return TransitionCallbackReturn.SUCCESS
 
     # ================================================================
@@ -135,31 +136,31 @@ class MaeSensorNode(LifecycleNode):
     #   responsive.
     # ================================================================
     def on_activate(self, state: State) -> TransitionCallbackReturn:
-        self.get_logger().info("Activating...")
+        self.get_logger().info('Activating...')
 
         # --- 1. Connect ---
         try:
             self._comm.connect()
-            self.get_logger().info("Connected to MAE sensor.")
+            self.get_logger().info('Connected to MAE sensor.')
         except Exception as e:
-            self.get_logger().error(f"Connection failed: {e}")
+            self.get_logger().error(f'Connection failed: {e}')
             return TransitionCallbackReturn.FAILURE
 
         # --- 2. Set sampling period ---
-        period_us = self.get_parameter("sampling_period_us").value
+        period_us = self.get_parameter('sampling_period_us').value
         try:
             self._comm.send_request(
                 mae.FtsCommand.SAMPLING_PERIOD_SET, period_us
             )
             freq = 1_000_000.0 / period_us
             self.get_logger().info(
-                f"Sampling period: {period_us} us ({freq:.0f} Hz)"
+                f'Sampling period: {period_us} us ({freq:.0f} Hz)'
             )
         except Exception as e:
-            self.get_logger().warn(f"Could not set sampling period: {e}")
+            self.get_logger().warn(f'Could not set sampling period: {e}')
 
         # --- 3. Optionally tare ---
-        if self.get_parameter("auto_bias").value:
+        if self.get_parameter('auto_bias').value:
             self._do_tare()
 
         # --- 4 & 5. Start streaming + background thread ---
@@ -169,7 +170,7 @@ class MaeSensorNode(LifecycleNode):
         )
         self._stream_thread.start()
 
-        self.get_logger().info("Activated — streaming F/T data.")
+        self.get_logger().info('Activated — streaming F/T data.')
         return super().on_activate(state)
 
     # ================================================================
@@ -187,7 +188,7 @@ class MaeSensorNode(LifecycleNode):
     # data on the socket.
     # ================================================================
     def on_deactivate(self, state: State) -> TransitionCallbackReturn:
-        self.get_logger().info("Deactivating...")
+        self.get_logger().info('Deactivating...')
 
         # Stop stream thread
         self._streaming = False
@@ -198,15 +199,15 @@ class MaeSensorNode(LifecycleNode):
         # Stop sensor stream + disconnect
         try:
             self._comm.send_request(mae.FtsCommand.STREAM_STOP)
-            self.get_logger().info("STREAM_STOP sent.")
+            self.get_logger().info('STREAM_STOP sent.')
         except Exception as e:
-            self.get_logger().warn(f"STREAM_STOP failed: {e}")
+            self.get_logger().warn(f'STREAM_STOP failed: {e}')
 
         try:
             self._comm.disconnect()
-            self.get_logger().info("Disconnected from sensor.")
+            self.get_logger().info('Disconnected from sensor.')
         except Exception as e:
-            self.get_logger().warn(f"Disconnect failed: {e}")
+            self.get_logger().warn(f'Disconnect failed: {e}')
 
         return super().on_deactivate(state)
 
@@ -217,7 +218,7 @@ class MaeSensorNode(LifecycleNode):
     # UNCONFIGURED and can be re-configured with different parameters.
     # ================================================================
     def on_cleanup(self, state: State) -> TransitionCallbackReturn:
-        self.get_logger().info("Cleaning up...")
+        self.get_logger().info('Cleaning up...')
         self._comm = None
         self._publisher = None
         self._tare_srv = None
@@ -230,7 +231,7 @@ class MaeSensorNode(LifecycleNode):
     # aggressive — we don't wait long for the thread.
     # ================================================================
     def on_shutdown(self, state: State) -> TransitionCallbackReturn:
-        self.get_logger().info("Shutting down...")
+        self.get_logger().info('Shutting down...')
         self._streaming = False
 
         if self._comm is not None:
@@ -262,9 +263,9 @@ class MaeSensorNode(LifecycleNode):
     # much faster than the control loop needs.
     # ================================================================
     def _stream_loop(self):
-        frame_id = self.get_parameter("frame_id").value
-        publish_rate = self.get_parameter("publish_rate_hz").value
-        period_us = self.get_parameter("sampling_period_us").value
+        frame_id = self.get_parameter('frame_id').value
+        publish_rate = self.get_parameter('publish_rate_hz').value
+        period_us = self.get_parameter('sampling_period_us').value
         sensor_rate = 1_000_000.0 / period_us
 
         # How many sensor samples to skip between publishes.
@@ -276,7 +277,7 @@ class MaeSensorNode(LifecycleNode):
         try:
             self._comm.send_request(mae.FtsCommand.STREAM_FT_START, 0)
         except Exception as e:
-            self.get_logger().error(f"Failed to start stream: {e}")
+            self.get_logger().error(f'Failed to start stream: {e}')
             self._streaming = False
             return
 
@@ -287,7 +288,7 @@ class MaeSensorNode(LifecycleNode):
                 raw_bytes = self._comm.waits_response_bytes()
                 if raw_bytes is None:
                     continue
-                t_rx = self.get_clock().now()
+                t_rx = self.get_clock().now()  # noqa: F841
 
                 sample_count += 1
 
@@ -307,7 +308,7 @@ class MaeSensorNode(LifecycleNode):
 
                 tx_tool = r.ty
                 ty_tool = -r.tx
-                tz_tool =  r.tz
+                tz_tool = r.tz
 
                 # Build and publish WrenchStamped
                 msg = WrenchStamped()
@@ -325,11 +326,11 @@ class MaeSensorNode(LifecycleNode):
             except Exception as e:
                 if self._streaming:  # only log if we didn't intentionally stop
                     self.get_logger().warning(
-                    f"Stream read error: {e}",
-                    throttle_duration_sec=2.0,
-                )
+                        f'Stream read error: {e}',
+                        throttle_duration_sec=2.0,
+                    )
 
-        self.get_logger().info("Stream loop exited.")
+        self.get_logger().info('Stream loop exited.')
 
     # ================================================================
     # _do_tare — send BIAS_SET to zero the sensor
@@ -337,9 +338,9 @@ class MaeSensorNode(LifecycleNode):
     def _do_tare(self):
         try:
             self._comm.send_request(mae.FtsCommand.BIAS_SET)
-            self.get_logger().info("Sensor tared (BIAS_SET).")
+            self.get_logger().info('Sensor tared (BIAS_SET).')
         except Exception as e:
-            self.get_logger().warn(f"Tare failed: {e}")
+            self.get_logger().warn(f'Tare failed: {e}')
 
     # ================================================================
     # _tare_callback — ROS service handler for ~/tare
@@ -352,7 +353,7 @@ class MaeSensorNode(LifecycleNode):
     def _tare_callback(self, request, response):
         self._do_tare()
         response.success = True
-        response.message = "Sensor tared."
+        response.message = 'Sensor tared.'
         return response
 
 
@@ -372,5 +373,5 @@ def main(args=None):
         rclpy.try_shutdown()
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

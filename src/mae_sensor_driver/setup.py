@@ -23,7 +23,8 @@ setup(
         ],
     },
     entry_points={
-        'console_scripts': ['mae_sensor_node = mae_sensor_driver.mae_sensor_node:main',
+        'console_scripts': [
+            'mae_sensor_node = mae_sensor_driver.mae_sensor_node:main',
         ],
     },
 )

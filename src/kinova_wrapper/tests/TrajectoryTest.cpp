@@ -82,7 +82,7 @@ TEST(TrajectoryTest, FeedbackCallbackFires) {
     int count = 0;  // counter lives in the test
 
     // Lambda captures 'count' by reference — each call increments it
-    auto callback = [&count](const std::vector<double>& joints, double progress) {
+    auto callback = [&count](const std::vector<double>& /*joints*/, double /*progress*/) {
         count++;  // every time executeTrajectory fires the callback, this runs
     };
 

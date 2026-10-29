@@ -192,6 +192,12 @@ if(BUILD_TESTING)
   ament_add_gtest(test_control_cycle tests/test_control_cycle.cpp)
   target_link_libraries(test_control_cycle control_cycle)
 
+  # PI force regulator: header-only, no SDK, so it runs in both trees.
+  ament_add_gtest(test_force_controller_pi tests/test_force_controller_pi.cpp)
+  target_include_directories(test_force_controller_pi PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_compile_features(test_force_controller_pi PUBLIC cxx_std_17)
+
   # Force mailbox: header-only, no ROS, no SDK. With ENABLE_TSAN=ON only this
   # target is built with ThreadSanitizer. Use a separate build tree for it
   # (build_tsan/), never the mock or hardware tree.
