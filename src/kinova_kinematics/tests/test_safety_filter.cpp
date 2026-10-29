@@ -45,6 +45,26 @@ Joint7 makeJoint(double j0, double j1, double j2, double j3,
     q << j0, j1, j2, j3, j4, j5, j6;
     return q;
 }
+
+/// Task frame tilted 30 deg from vertical: task +z presses into the surface,
+/// task +x lies along it. Columns are the task axes in base coordinates.
+Eigen::Matrix3d tiltedTaskFrame()
+{
+    const double c = std::sqrt(3.0) / 2.0;
+    Eigen::Matrix3d R;
+    R <<   c, 0.0,  0.5,
+         0.0, -1.0,  0.0,
+         0.5, 0.0,   -c;
+    return R;
+}
+
+Twist6 rotateTwist(const Eigen::Matrix3d& R, const Twist6& t)
+{
+    Twist6 out;
+    out.head<3>() = R * t.head<3>();
+    out.tail<3>() = R * t.tail<3>();
+    return out;
+}
 }
 
 /// Reason arrays are unordered — never index them, search them.
@@ -357,6 +377,60 @@ TEST_F(SafetyFilterTest, WorkspaceRefusalIsReportedSeparatelyFromScaling)
     // Order-independent: both rules hold whichever runs first.
     EXPECT_NEAR(r.twist(0), 0.0, kTol);
     EXPECT_LE(std::hypot(r.twist(0), r.twist(1)), bounds_.v_tan_max + kTol);
+}
+
+// ─── Site 2 split: tilted task frame ─────────────────────────────────────────
+// 2a runs in the task frame, 2b in the base frame, the caller rotates between.
+// A tilted frame is the only case that can tell the two orders apart.
+
+TEST_F(SafetyFilterTest, TiltedFrameLimitsTangentialSpeedInTheTaskFrame)
+{
+    SafetyFilter f = make();
+    const Eigen::Matrix3d R = tiltedTaskFrame();
+
+    const Twist6 in = makeTwist(0.20, 0.0, 0.02, 0.0, 0.0, 0.0);
+
+    const VelocityFilterResult vel = f.clipVelocity(in);
+    const WorkspaceFilterResult ws =
+        f.clipWorkspace(rotateTwist(R, vel.twist), Eigen::Vector3d(0.5, 0.0, 0.35));
+
+    const Eigen::Vector3d v_task = R.transpose() * ws.twist.head<3>();
+
+    EXPECT_NEAR(std::hypot(v_task(0), v_task(1)), bounds_.v_tan_max, kTol)
+        << "tangential speed is not at the bound; a base-frame limit gives 0.171 m/s here";
+    EXPECT_NEAR(v_task(2), 0.02, kTol)
+        << "the reflex was cut; a base-frame limit gives 0.003 m/s here";
+
+    EXPECT_NEAR(vel.alpha, 0.75, kTol);
+    EXPECT_EQ(ws.refused_mask, 0u) << "the tip is inside the box; nothing to refuse";
+    EXPECT_EQ(f.interventions().v_tan_scaled, 1u);
+    EXPECT_EQ(f.interventions().workspace_refused, 0u);
+}
+
+TEST_F(SafetyFilterTest, TiltedFrameWorkspaceRefusalZerosOnlyTheOutwardBaseAxis)
+{
+    // Below the floor of the box, pressing further down. 2b is the last resort:
+    // it cuts the part of the reflex that points out, and only that part.
+    SafetyFilter f = make();
+    const Eigen::Matrix3d R = tiltedTaskFrame();
+
+    const Twist6 in = makeTwist(0.0, 0.0, 0.02, 0.0, 0.0, 0.0);
+
+    const VelocityFilterResult vel = f.clipVelocity(in);
+    ASSERT_NEAR(vel.alpha, 1.0, kTol) << "no tangential motion; 2a must not fire";
+
+    const Eigen::Vector3d below(0.5, 0.0, bounds_.ws_z_min - 0.01);
+    const WorkspaceFilterResult ws = f.clipWorkspace(rotateTwist(R, vel.twist), below);
+
+    EXPECT_EQ(ws.refused_mask, 0b100u) << "wrong base axis refused";
+    EXPECT_NEAR(ws.twist(0), 0.01, kTol) << "the in-bounds base x component was cut";
+    EXPECT_NEAR(ws.twist(2), 0.0, kTol) << "outward base z not refused";
+
+    const Eigen::Vector3d v_task = R.transpose() * ws.twist.head<3>();
+    EXPECT_NEAR(v_task(2), 0.005, kTol);
+    EXPECT_NEAR(v_task(0), 0.0086603, 1e-6);
+
+    EXPECT_EQ(f.interventions().workspace_refused, 1u);
 }
 
 // ─── Site 3: clipJoint ───────────────────────────────────────────────────────

@@ -137,11 +137,13 @@ before the rotation, and 2b on the base-frame twist after it.
 
 Before 24 Oct both ran in one call on the base-frame twist, with base z standing in for the
 contact normal. That is exact only while task z is parallel to base z (a horizontal surface,
-as in every hardware run to date). With the task frame tilted 30° about base y, task z =
-(0.5, 0, −0.866), a policy request of 0.20 m/s tangential and a reflex vz of 0.02 m/s came out
+as in every hardware run to date). With the task frame tilted 30° — task x = (0.866, 0, 0.5),
+task y = (0, −1, 0), task z = (0.5, 0, −0.866) in base, so task +z presses into a surface
+tilted 30° from horizontal and task +x lies along it — a policy request of 0.20 m/s tangential
+and a reflex vz of 0.02 m/s came out
 as 0.171 m/s tangential (14 % over `v_tan_max`, while the counter logged the limit as enforced)
 and 0.003 m/s along the insertion axis (an 83 % cut of the reflex). After the split the same
-input gives 0.150 m/s and 0.020 m/s `[COMPUTED — scratch build of the split code, 24 Oct 2026]`.
+input gives 0.150 m/s and 0.020 m/s (covered by the unit tests in `test_safety_filter.cpp`).
 The fault appeared only when the filter actually scaled (α < 1), which is the worst time for
 a safety filter to be wrong.
 
@@ -196,10 +198,12 @@ Site 2 bound that can touch `vz`, and it does so as a refusal (safety-of-last-re
 scaling.
 
 **How 2b can cut the reflex.** 2b works per **base** axis. With a tilted task frame, the
-reflex vz along task z has components on several base axes, e.g. for task z =
-(0.5, 0, −0.866) a vz of 0.020 m/s is (0.010, 0, −0.017) m/s in base. If the tip is already
+reflex vz along task z has components on several base axes, e.g. for the tilted frame above
+(task x = (0.866, 0, 0.5), task y = (0, −1, 0), task z = (0.5, 0, −0.866)) a vz of 0.020 m/s
+is (0.010, 0, −0.017) m/s in base. If the tip is already
 below `ws_z_min`, the −0.017 base-z part is zeroed and (0.010, 0, 0) remains — read back in
-the task frame, 0.005 m/s along the insertion axis and 0.0087 m/s sideways `[COMPUTED]`. This
+the task frame, 0.005 m/s along the insertion axis and 0.0087 m/s sideways (covered by the
+unit tests in `test_safety_filter.cpp`). This
 is deliberate: the box is the room's hard limit and outranks force regulation. It only happens
 when the tip is already outside the box, which is a fault, and every such cycle counts in
 `workspace_refused`. Practical rule: size the box so the socket, the full insertion depth and
@@ -360,7 +364,7 @@ benchmark exercises both flavours.
 
 ## Verification
 
-### Unit tests — `test_safety_filter.cpp`, 28 GTest cases
+### Unit tests — `test_safety_filter.cpp`, 30 GTest cases
 
 Coverage: each bound in isolation, sign preservation on Site 1, `vz` exclusion from both
 Site 2 norms, inward-motion allowance at the workspace faces, uniform-scaling ratio
@@ -379,15 +383,19 @@ warnings]`:
 - Legacy `clipCartesian`, old vs new implementation, 200,000 random inputs including NaN and
   inf: byte-identical twist, α, β, reason codes and counters. The existing cases therefore keep
   their meaning.
+- `ControlCycle::step` with a tilted task frame: solve OK, `v_tan_scaled` counted once.
+
+Covered by the unit tests in `test_safety_filter.cpp`, which call `clipVelocity` /
+`clipWorkspace` directly:
+
 - 30° tilted task frame through 2a → rotate → 2b: tangential 0.150 m/s, task vz 0.020 m/s.
 - Tip below `ws_z_min`, tilted reflex vz: only the outward base-z component zeroed,
   `refused_mask` = 0b100.
-- `ControlCycle::step` with a tilted task frame: solve OK, `v_tan_scaled` counted once.
 
-**Pending (deliberately deferred):** move `test_safety_filter.cpp` and
-`benchmark_safety_filter.cpp` to `clipVelocity` / `clipWorkspace`, add the tilted-frame and
-2b-mask cases as permanent tests, re-derive the NON_FINITE count, then delete the legacy
-wrapper. Re-run `colcon test` in both the mock and hardware trees.
+**Pending (deliberately deferred):** move the existing cases in `test_safety_filter.cpp` and
+`benchmark_safety_filter.cpp` to `clipVelocity` / `clipWorkspace`, re-derive the NON_FINITE
+count, then delete the legacy wrapper. Re-run `colcon test` in both the mock and hardware
+trees.
 
 ### Latency benchmark — `benchmark_safety_filter.cpp`
 
@@ -606,17 +614,13 @@ at λ = 0.05 (`design.md` §8.6).
 |------|---------|
 | `SafetyFilter.hpp` | Interface — types, bounds struct, class declaration |
 | `SafetyFilter.cpp` | Implementation — `clipForce`, `clipVelocity`, `clipWorkspace`, `clipJoint`, plus the legacy `clipCartesian` wrapper |
-| `tests/test_safety_filter.cpp` | 28 GTest cases (legacy Site 2 call; migration pending) |
+| `tests/test_safety_filter.cpp` | 30 GTest cases (28 on the legacy Site 2 call, migration pending) |
 | `tests/benchmark_safety_filter.cpp` | Four-scenario latency benchmark with counter self-checks (legacy Site 2 call; migration pending) |
 | `safety_filter.md` | This document — architecture, rationale, bounds, results |
 
 ---
 
-*Last updated: 24 October 2026 — Site 2 split into 2a `clipVelocity` (task frame) and 2b
-`clipWorkspace` (base frame); data flow, bounds, counter, design rules, verification and
-limitations updated; reflex input now the projected task-normal force; F/T rate 1000 Hz.
-Previous: 7 October 2026 — workspace box widened; first hardware findings recorded;
-angle-convention precondition on Site 3 stated; firmware limit question closed; D-27 wording
-corrected to the current code. Previous: 11 September 2026 — documentation audit (provenance
-tags, clock floor withdrawn, test count corrected to 28). Benchmark closed 4 Sep 2026, Phase 0
-Step 6.4.*
+*Last updated: 29 October 2026.* This document specifies the SafetyFilter as implemented —
+three clip sites, with Site 2 split into a task-frame speed limit and a base-frame workspace
+refusal — together with its rationale, bounds, intervention counter, verification, hardware
+findings and limitations.
