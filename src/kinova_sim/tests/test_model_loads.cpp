@@ -23,6 +23,7 @@
 #include <mujoco/mujoco.h>
 
 #include <kinova_kinematics/SafetyFilter.hpp>
+#include <kinova_lowlevel/LoopConstants.hpp>
 
 #include <array>
 #include <memory>
@@ -31,11 +32,6 @@
 namespace {
 
 constexpr int kGen3NumJoints = 7;
-
-// MuJoCo's 1 kHz step. kDtS is defined in kinova_lowlevel/src/step1_loop.cpp
-// (anonymous namespace, inside a .cpp), so it cannot be included from here.
-// A shared header will replace it; this local copy goes away then.
-constexpr double kExpectedTimestepS = 0.001;
 
 // The three limited joints, and their index into SafetyBounds' per-joint arrays.
 struct LimitedJoint {
@@ -144,7 +140,7 @@ TEST(InsertionScene, TimestepIsOneMillisecond)
     const ModelPtr model = load(modelsDir() + "/gen3/insertion_scene.xml");
     ASSERT_NE(model, nullptr);
 
-    EXPECT_DOUBLE_EQ(model->opt.timestep, kExpectedTimestepS);
+    EXPECT_DOUBLE_EQ(model->opt.timestep, kinova_lowlevel::kDtS);
 
     // The scene only sets the timestep, so this also proves the <include>
     // resolved and that the per-attribute merge left the arm intact.

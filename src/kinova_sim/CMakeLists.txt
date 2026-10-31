@@ -4,9 +4,10 @@ project(kinova_sim LANGUAGES CXX)
 # =============================================================================
 # kinova_sim — MuJoCo simulation of the Gen3
 # =============================================================================
-# Deliberately depends on NEITHER kinova_wrapper NOR the Kortex SDK: the sim
-# runner will call ControlCycle::step() directly, so nothing transport-shaped
-# ever needs to be linked here. USE_KORTEX_MOCK is not read in this file.
+# Neither includes nor links kinova_wrapper or the Kortex SDK: the sim runner
+# will call ControlCycle::step() directly, so nothing transport-shaped ever
+# needs to be linked here. The tests depend on kinova_lowlevel only for the
+# shared loop constants. USE_KORTEX_MOCK is not read in this file.
 #
 # For now this package only proves the toolchain: it finds MuJoCo, loads the
 # unmodified Menagerie model, and steps it. The model edits (joint ranges,
@@ -142,13 +143,18 @@ if(BUILD_TESTING)
   # link it.
   find_package(kinova_kinematics REQUIRED)
 
+  # kinova_lowlevel for kDtS, the loop period the scene timestep must equal.
+  # Its exported control_cycle target carries no kinova_wrapper or Kortex link.
+  find_package(kinova_lowlevel REQUIRED)
+
   # Structural guards on the model: the joint 2/4/6 ranges stay wider than the
   # SafetyBounds limits, joints 1/3/5/7 stay unlimited, no actuator clamps the
-  # position command, and the scene steps at 1 ms.
+  # position command, and the scene steps at the control-loop period.
   ament_add_gtest(test_model_loads tests/test_model_loads.cpp)
   target_link_libraries(test_model_loads
     mujoco::mujoco
-    kinova_kinematics::kinova_kinematics)
+    kinova_kinematics::kinova_kinematics
+    kinova_lowlevel::control_cycle)
   target_compile_definitions(test_model_loads PRIVATE
     KINOVA_SIM_MODELS_DIR="${KINOVA_SIM_MODELS_DIR}")
   set_target_properties(test_model_loads PROPERTIES

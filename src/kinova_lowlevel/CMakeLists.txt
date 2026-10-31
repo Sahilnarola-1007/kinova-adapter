@@ -198,6 +198,10 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_compile_features(test_force_controller_pi PUBLIC cxx_std_17)
 
+  # Shared loop rules: header-only, no SDK, so it runs in both trees.
+  ament_add_gtest(test_loop_rules tests/test_loop_rules.cpp)
+  target_link_libraries(test_loop_rules control_cycle)
+
   # Force mailbox: header-only, no ROS, no SDK. With ENABLE_TSAN=ON only this
   # target is built with ThreadSanitizer. Use a separate build tree for it
   # (build_tsan/), never the mock or hardware tree.

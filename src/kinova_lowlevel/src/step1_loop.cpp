@@ -110,6 +110,7 @@
 #include "kinova_lowlevel/ForceGate.hpp"
 #include "kinova_lowlevel/ForceMailbox.hpp"
 #include "kinova_lowlevel/ForceSubscriber.hpp"
+#include "kinova_lowlevel/LoopConstants.hpp"
 #include "kinova_lowlevel/SurfaceTaskSource.hpp"
 
 #include <algorithm>
@@ -164,40 +165,15 @@ constexpr const char* kIpAddress   = "192.168.1.10";
 constexpr uint32_t    kTcpPort     = 10000;
 constexpr uint32_t    kUdpPort     = 10001;   // real-time cyclic path
 
-constexpr double      kLoopPeriodUs = 1000.0;
-constexpr double      kDtS          = kLoopPeriodUs * 1e-6;
+// Loop period, policy period and the GAP / HOLD abort thresholds are shared
+// with the simulation runner; values and their derivations in LoopConstants.hpp.
+using kl::kLoopPeriodUs;
+using kl::kDtS;
+using kl::kPolicyPeriodCycles;
+using kl::kGapAbortDeg;
+using kl::kHoldAbortCycles;
+
 constexpr uint64_t    kNumCycles    = 60000;  // 60 s at 1 kHz
-
-// Policy-rate boundary, in CYCLES rather than hertz — see ActionSource.hpp for
-// why an integer count is the reproducible form. The value itself is a
-// placeholder that exercises the holder; the rate the frozen policy runs at is
-// settled when the policy exists.
-constexpr uint32_t    kPolicyPeriodCycles = 77;
-
-// --- GAP abort [deg] ---
-// Derived on hardware from the single-joint servo rig: steady-state gap ~0.10
-// deg, startup transient peak ~0.66 deg [MEASURED, joint 7, n=3]. The transient
-// is the binding constraint and 1.5 deg is ~2.3x it. Measured again under
-// commanded motion on 6 Oct 2026: max gap 0.30 deg, so ~5x margin at these
-// velocities.
-//
-// Sizing this too LOW is the dangerous direction. Under a first-order servo the
-// steady-state gap is proportional to commanded velocity, so a threshold below
-// the legitimate gap caps achievable velocity at K times the threshold — the
-// arm tracks slower than commanded instead of aborting.
-constexpr double      kGapAbortDeg = 1.5;
-
-// --- HOLD abort [consecutive cycles] ---
-// Counts consecutive IK failures, not arm motion; resets on any good cycle.
-// The servo time constant is ~15.7 ms [INFERRED from hardware, joint 7 only,
-// n=3 — not a Kortex specification], about 16 cycles, so the arm needs roughly
-// three time constants to settle onto a frozen target. A threshold below ~48
-// would abort while the arm is still physically reacting to the hold. 64 is
-// four time constants and a tolerable blind window.
-//
-// hold_run is logged every cycle so this reasoned figure can be replaced by an
-// observed distribution.
-constexpr uint32_t    kHoldAbortCycles = 64;
 
 constexpr double kRadToDeg = 57.29577951308232;
 
@@ -221,13 +197,6 @@ constexpr int64_t kForceMaxAgeNs = 20'000'000;
 constexpr double kTareMaxN          = 0.5;    // [N]
 constexpr int    kTareCheckMs       = 200;    // [ms] averaging window
 constexpr int    kFirstSampleWaitMs = 2000;   // [ms] no sample by then = sensor not running
-
-// Overload. f_n_max (15 N, SafetyFilter) bounds the force ASKED for; this
-// bounds the force MEASURED. Above it the run unloads: f_des is held at zero
-// for the rest of the run, so the reflex backs off until contact is lost.
-// Stopping the loop instead would leave the arm holding its position, still
-// pressing.
-constexpr double kForceOverloadN = 20.0;      // [N]
 
 // Task frame: a taught horizontal surface. Columns are task x, y, z in base
 // axes. Task z = base -z (into the surface), task x = base +x (the wipe
@@ -711,10 +680,7 @@ int main(int argc, char** argv) {
             if (mode != RunMode::kFree) {
                 // No sliding through free space: tangential motion only while
                 // touching. Uses last cycle's contact state, the newest known.
-                if (!cycle_chain.inContact()) {
-                    action.vx = action.vy = 0.0;
-                    action.wx = action.wy = action.wz = 0.0;
-                }
+                kl::gateTangentialChannels(action, cycle_chain.inContact());
                 if (overloaded) action.f_des = 0.0;
             }
 
@@ -767,7 +733,7 @@ int main(int argc, char** argv) {
             s.vz         = r.vz;
 
             // ---- 4d. Overload: unload for the rest of the run ----
-            if (!overloaded && std::isfinite(r.f_n) && r.f_n > kForceOverloadN) {
+            if (!overloaded && std::isfinite(r.f_n) && kl::overloadTripped(r.f_n)) {
                 overloaded = true;
                 overload_cycle = cycle;
             }

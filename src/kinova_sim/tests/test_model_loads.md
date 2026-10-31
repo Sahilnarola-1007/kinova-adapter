@@ -73,17 +73,15 @@ override of a property only `gen3.xml` sets today.
 
 ## 5. TimestepIsOneMillisecond — "the scene runs at 1 kHz"
 
-- **Checks:** `insertion_scene.xml` (the scene the sim runner will use) has
-  `timestep = 0.001 s`. It also checks that the arm inside the scene still has 7 joints
+- **Checks:** `insertion_scene.xml` (the scene the sim runner will use) has a
+  `timestep` equal to `kDtS`, the control-loop period from `kinova_lowlevel` (0.001 s).
+  It also checks that the arm inside the scene still has 7 joints
   and still uses the `implicitfast` integrator.
 - **Why:** the control loop runs every 1 ms, and each loop step advances the physics by
   one step, so the two must match. The extra checks prove the scene really pulled in
   `gen3.xml` and that setting the timestep did not reset other physics settings.
 - **Note:** `gen3.xml` on its own still says 0.002 s (MuJoCo's default). Only the scene
   sets 1 ms, so the sim must always load the scene, not `gen3.xml` directly.
-- **Known duplication:** the expected value 0.001 is copied from `kDtS` in
-  `kinova_lowlevel/src/step1_loop.cpp`, because that constant is private to that file.
-  A shared header will replace it and this copy is then removed.
 - **If it fails:** the scene's timestep was changed, the include path broke, or an
   `<option>` override wiped another setting.
 

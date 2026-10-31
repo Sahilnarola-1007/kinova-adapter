@@ -7,8 +7,9 @@
     MuJoCo simulation of the Kinova Gen3 for Block B. Carries a verbatim copy of the
     MuJoCo Menagerie gen3 model (provenance in models/gen3/PROVENANCE.md) and the
     scene the sim runner will drive. MuJoCo 3.15.0 is pinned and checked at configure
-    time. No dependency on kinova_wrapper or the Kortex SDK: the sim runner calls
-    ControlCycle::step() directly.
+    time. Neither includes nor links kinova_wrapper or the Kortex SDK: the sim runner
+    calls ControlCycle::step() directly. The tests depend on kinova_lowlevel only for
+    the shared loop constants.
   </description>
 
   <maintainer email="60265207+Sahilnarola-1007@users.noreply.github.com">Sahil</maintainer>
@@ -20,6 +21,7 @@
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>kinova_kinematics</test_depend>
+  <test_depend>kinova_lowlevel</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
