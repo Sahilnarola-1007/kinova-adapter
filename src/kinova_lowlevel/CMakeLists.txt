@@ -81,20 +81,29 @@ find_package(geometry_msgs REQUIRED)       # WrenchStamped on /wrench_raw
 # present at all — the mock is then only needed for the transport-level smoke
 # test, not for testing the control logic. This is the piece an interviewer will
 # actually read.
-add_library(control_cycle STATIC
-  src/ControlCycle.cpp
-  src/ActionSource.cpp
-  src/CsvLogger.cpp)
+#
+# Two static builds of the same sources. control_cycle stays non-PIC, so the
+# benchmarked kinematics it links keeps its codegen. control_cycle_pic links the
+# PIC kinematics instead, because a shared module (the Python binding) cannot
+# absorb a non-PIC archive; nothing in this package links it.
+foreach(_suffix "" "_pic")
+  set(_target control_cycle${_suffix})
+  add_library(${_target} STATIC
+    src/ControlCycle.cpp
+    src/ActionSource.cpp
+    src/CsvLogger.cpp)
 
-target_include_directories(control_cycle PUBLIC
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include>
-)
+  target_include_directories(${_target} PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>
+  )
 
-target_link_libraries(control_cycle PUBLIC
-  kinova_kinematics::kinova_kinematics
-  Eigen3::Eigen
-)
+  target_link_libraries(${_target} PUBLIC
+    kinova_kinematics::kinova_kinematics${_suffix}
+    Eigen3::Eigen
+  )
+endforeach()
+set_target_properties(control_cycle_pic PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # =============================================================================
 # step1_loop — transport, pacing, logging
@@ -168,7 +177,7 @@ endif()
 install(DIRECTORY include/ DESTINATION include)
 
 install(
-  TARGETS control_cycle
+  TARGETS control_cycle control_cycle_pic
   EXPORT kinova_lowlevelTargets
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib

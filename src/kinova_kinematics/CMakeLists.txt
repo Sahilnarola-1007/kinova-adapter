@@ -12,23 +12,31 @@ find_package(ament_cmake REQUIRED)
 find_package(Eigen3 REQUIRED)
 
 # ── Library ──────────────────────────────────────────────────────────────────
-add_library(kinova_kinematics
-  src/KinovaKinematics.cpp
-  src/SafetyFilter.cpp)
-target_include_directories(kinova_kinematics PUBLIC
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include>)
-target_link_libraries(kinova_kinematics PUBLIC Eigen3::Eigen)
-# PUBLIC so the C++17 requirement propagates to every target that links the
-# library below (both tools and both gtests) — no need to repeat it per target.
-target_compile_features(kinova_kinematics PUBLIC cxx_std_17)
+# Two static builds of the same sources. kinova_kinematics stays non-PIC: -fPIC
+# changes codegen, and the benchmarks below measure this library at nanosecond
+# scale. kinova_kinematics_pic exists only so a shared module (the Python
+# binding) can absorb it; nothing in this package links it.
+foreach(_suffix "" "_pic")
+  set(_target kinova_kinematics${_suffix})
+  add_library(${_target} STATIC
+    src/KinovaKinematics.cpp
+    src/SafetyFilter.cpp)
+  target_include_directories(${_target} PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>)
+  target_link_libraries(${_target} PUBLIC Eigen3::Eigen)
+  # PUBLIC so the C++17 requirement propagates to every target that links the
+  # library below (both tools and both gtests) — no need to repeat it per target.
+  target_compile_features(${_target} PUBLIC cxx_std_17)
+endforeach()
+set_target_properties(kinova_kinematics_pic PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Install headers
 install(DIRECTORY include/ DESTINATION include)
 
 # Install library + export target
 install(
-  TARGETS kinova_kinematics
+  TARGETS kinova_kinematics kinova_kinematics_pic
   EXPORT kinova_kinematicsTargets
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib

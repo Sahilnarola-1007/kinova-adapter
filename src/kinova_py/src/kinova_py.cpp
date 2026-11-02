@@ -1,0 +1,153 @@
+// =============================================================================
+// kinova_py — pybind11 module over the C++ control chain
+// =============================================================================
+// A thin binding: every call lands in the same compiled ControlCycle,
+// SafetyFilter and KinovaKinematics code the arm runs. Nothing is re-implemented
+// here, and no value is converted on the way through: radians, newtons, metres
+// and seconds in and out, with the frames the C++ headers state.
+//
+// std::array and Eigen types cross the boundary through pybind11/stl.h and
+// pybind11/eigen.h, so a joint vector is a Python list and a 3-vector or 3x3
+// rotation is a numpy array. Those conversions COPY: assigning to an element of
+// a returned array changes the copy, never the C++ object.
+// =============================================================================
+
+#include <pybind11/pybind11.h>
+#include <pybind11/eigen.h>
+#include <pybind11/stl.h>
+
+#include "kinova_kinematics/SafetyFilter.hpp"
+#include "kinova_lowlevel/ControlCycle.hpp"
+#include "kinova_lowlevel/LoopConstants.hpp"
+#include "kinova_sim/SensorToTool.hpp"
+
+namespace py = pybind11;
+namespace kl = kinova_lowlevel;
+namespace ks = kinova_sim;
+
+PYBIND11_MODULE(kinova_py, m)
+{
+    m.doc() = "The C++ control chain (ControlCycle, SafetyBounds, loop constants, "
+              "sensor-to-tool map), driven from Python.";
+
+    // ── SafetyBounds ─────────────────────────────────────────────────────────
+    py::class_<SafetyBounds>(m, "SafetyBounds",
+                             "Safety limits for all three filter sites; defaults are the C++ header values.")
+        .def(py::init<>())
+        .def_readwrite("f_n_max", &SafetyBounds::f_n_max,
+                       "[N] Site 1 cap on the desired normal force, along the contact normal.")
+        .def_readwrite("v_tan_max", &SafetyBounds::v_tan_max,
+                       "[m/s] Site 2a cap on the tangential speed, TASK frame.")
+        .def_readwrite("omega_max", &SafetyBounds::omega_max,
+                       "[rad/s] Site 2a cap on the angular speed, TASK frame.")
+        .def_readwrite("ws_x_min", &SafetyBounds::ws_x_min, "[m] Site 2b workspace box, BASE frame.")
+        .def_readwrite("ws_x_max", &SafetyBounds::ws_x_max, "[m] Site 2b workspace box, BASE frame.")
+        .def_readwrite("ws_y_min", &SafetyBounds::ws_y_min, "[m] Site 2b workspace box, BASE frame.")
+        .def_readwrite("ws_y_max", &SafetyBounds::ws_y_max, "[m] Site 2b workspace box, BASE frame.")
+        .def_readwrite("ws_z_min", &SafetyBounds::ws_z_min, "[m] Site 2b workspace box, BASE frame.")
+        .def_readwrite("ws_z_max", &SafetyBounds::ws_z_max, "[m] Site 2b workspace box, BASE frame.")
+        .def_readwrite("joint_vel_max", &SafetyBounds::joint_vel_max,
+                       "[rad/s] Site 3 per-joint velocity caps, 7 entries.")
+        .def_readwrite("joint_pos_min", &SafetyBounds::joint_pos_min,
+                       "[rad] Site 3 per-joint lower limits, 7 entries; -1e9 marks a continuous joint.")
+        .def_readwrite("joint_pos_max", &SafetyBounds::joint_pos_max,
+                       "[rad] Site 3 per-joint upper limits, 7 entries; 1e9 marks a continuous joint.")
+        .def_readwrite("pos_lookahead_dt", &SafetyBounds::pos_lookahead_dt,
+                       "[s] Site 3 position-refusal lookahead, one loop period.");
+
+    // ── InterventionCounter ──────────────────────────────────────────────────
+    py::class_<InterventionCounter>(m, "InterventionCounter",
+                                    "Cumulative safety-filter interventions over the run, one count per bound.")
+        .def_readonly("force_scaled", &InterventionCounter::force_scaled,
+                      "Site 1 desired-force scalings.")
+        .def_readonly("v_tan_scaled", &InterventionCounter::v_tan_scaled,
+                      "Site 2a tangential-speed scalings.")
+        .def_readonly("omega_scaled", &InterventionCounter::omega_scaled,
+                      "Site 2a angular-speed scalings.")
+        .def_readonly("workspace_refused", &InterventionCounter::workspace_refused,
+                      "Site 2b workspace refusals.")
+        .def_readonly("joint_vel_scaled", &InterventionCounter::joint_vel_scaled,
+                      "Site 3 joint-velocity scalings.")
+        .def_readonly("joint_pos_refused", &InterventionCounter::joint_pos_refused,
+                      "Site 3 joint-position refusals.")
+        .def_readonly("non_finite_rejected", &InterventionCounter::non_finite_rejected,
+                      "Non-finite inputs rejected at any site.");
+
+    // ── Action ───────────────────────────────────────────────────────────────
+    py::class_<kl::Action>(m, "Action",
+                           "One policy action, TASK frame; no vz, the reflex owns the contact normal.")
+        .def(py::init<>())
+        .def_readwrite("f_des", &kl::Action::f_des, "[N] desired force along the contact normal.")
+        .def_readwrite("vx", &kl::Action::vx, "[m/s] TASK frame.")
+        .def_readwrite("vy", &kl::Action::vy, "[m/s] TASK frame.")
+        .def_readwrite("wx", &kl::Action::wx, "[rad/s] TASK frame.")
+        .def_readwrite("wy", &kl::Action::wy, "[rad/s] TASK frame.")
+        .def_readwrite("wz", &kl::Action::wz, "[rad/s] TASK frame.");
+
+    // ── CycleResult ──────────────────────────────────────────────────────────
+    py::class_<kl::CycleResult>(m, "CycleResult", "What one control cycle produces.")
+        .def_readonly("q_send", &kl::CycleResult::q_send,
+                      "[rad] commanded joint positions, 7 entries; the previous target when ik_ok is False.")
+        .def_readonly("w", &kl::CycleResult::w,
+                      "Manipulability; NaN if the Jacobian was non-finite.")
+        .def_readonly("ik_ok", &kl::CycleResult::ik_ok,
+                      "False when the DLS solve produced nothing usable.")
+        .def_readonly("vz", &kl::CycleResult::vz,
+                      "[m/s] TASK-z velocity chosen by the contact switch, before the safety filter.")
+        .def_readonly("in_contact", &kl::CycleResult::in_contact,
+                      "Contact state after this cycle's force sample.")
+        .def_readonly("f_n", &kl::CycleResult::f_n,
+                      "[N] measured force along the TASK-frame contact normal, positive = pressing; NaN if non-finite.");
+
+    // ── ControlCycle ─────────────────────────────────────────────────────────
+    // "lambda" is a Python keyword, so the argument is named lambda_.
+    py::class_<kl::ControlCycle>(m, "ControlCycle",
+                                 "The per-cycle control chain: radians in, radians out, no clock.")
+        .def(py::init<const std::array<double, kl::kNumJoints>&, const SafetyBounds&, double, double>(),
+             py::arg("q_init"), py::arg("bounds"), py::arg("lambda_"), py::arg("tool_offset_z"),
+             "q_init [rad] seeds the integrator; lambda_ is the DLS damping; tool_offset_z [m] flange to tip.")
+        .def("step", &kl::ControlCycle::step,
+             py::arg("q_meas"), py::arg("action"), py::arg("f_tool"), py::arg("dt"),
+             "One cycle: q_meas [rad] wrapped to (-pi, pi], action TASK frame, "
+             "f_tool [N] ON the tool in the computeFK TOOL frame (pressing -> negative z), dt [s].")
+        .def("setTaskFrame", &kl::ControlCycle::setTaskFrame, py::arg("R_base_task"),
+             "Set R_base_task, the rotation carrying TASK axes into BASE coordinates; task +z presses into the target.")
+        .def("taskFrame", &kl::ControlCycle::taskFrame,
+             "R_base_task as last set: TASK axes in BASE coordinates (identity by default).")
+        .def("measuredNormalForce", &kl::ControlCycle::measuredNormalForce,
+             py::arg("q"), py::arg("f_tool"),
+             "[N] force along TASK +z at q [rad] from f_tool [N, computeFK TOOL frame], positive = pressing.")
+        .def("inContact", &kl::ControlCycle::inContact,
+             "True while the measured force says the tool is touching the surface.")
+        .def("interventions", &kl::ControlCycle::interventions,
+             "Snapshot of the cumulative safety interventions over the run.")
+        .def("lastPosRefusedMask", &kl::ControlCycle::lastPosRefusedMask,
+             "Joints position-refused at Site 3 in the last step(); bit j = joint j.")
+        .def("setReflexGains", &kl::ControlCycle::setReflexGains, py::arg("kp"), py::arg("ki"),
+             "Reflex gains: kp [m/s per N], ki [m/s per N.s].")
+        .def("setApproachSpeed", &kl::ControlCycle::setApproachSpeed, py::arg("v"),
+             "[m/s] approach speed along TASK +z (into the surface) while not in contact.");
+
+    // ── LoopConstants ────────────────────────────────────────────────────────
+    m.attr("kLoopPeriodUs")       = kl::kLoopPeriodUs;
+    m.attr("kDtS")                = kl::kDtS;
+    m.attr("kPolicyPeriodCycles") = kl::kPolicyPeriodCycles;
+    m.attr("kGapAbortDeg")        = kl::kGapAbortDeg;
+    m.attr("kHoldAbortCycles")    = kl::kHoldAbortCycles;
+    m.attr("kForceOverloadN")     = kl::kForceOverloadN;
+
+    m.def("gateTangentialChannels", &kl::gateTangentialChannels,
+          py::arg("action"), py::arg("in_contact"),
+          "Zero the TASK-frame vx, vy, wx, wy, wz of action in place when not in contact; f_des untouched.");
+    m.def("overloadTripped", &kl::overloadTripped, py::arg("f_n_meas"),
+          "True when a finite measured normal force [N] exceeds kForceOverloadN.");
+
+    // ── SensorToTool ─────────────────────────────────────────────────────────
+    py::class_<ks::ToolWrench>(m, "ToolWrench",
+                               "Force [N] and torque [N.m] ON the tool, computeFK TOOL frame, raw sign.")
+        .def_readonly("force", &ks::ToolWrench::force, "[N] TOOL frame.")
+        .def_readonly("torque", &ks::ToolWrench::torque, "[N.m] TOOL frame.");
+
+    m.def("sensorToTool", &ks::sensorToTool, py::arg("f_raw"), py::arg("t_raw"),
+          "ft_site reading [N, N.m] in the site's axes -> ToolWrench ON the tool, TOOL frame: -Rz(-90 deg) applied to each.");
+}
