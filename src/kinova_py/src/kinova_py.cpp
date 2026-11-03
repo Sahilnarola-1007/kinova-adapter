@@ -10,6 +10,10 @@
 // pybind11/eigen.h, so a joint vector is a Python list and a 3-vector or 3x3
 // rotation is a numpy array. Those conversions COPY: assigning to an element of
 // a returned array changes the copy, never the C++ object.
+//
+// ControlCycle's constructor is bound without defaults; kDefaultLambda and
+// kDefaultToolOffsetZ are bound instead, so a Python caller passes the C++
+// value by name rather than writing a second literal.
 // =============================================================================
 
 #include <pybind11/pybind11.h>
@@ -25,7 +29,9 @@ namespace py = pybind11;
 namespace kl = kinova_lowlevel;
 namespace ks = kinova_sim;
 
-PYBIND11_MODULE(kinova_py, m)
+// Built as kinova_py._kinova_py; the package __init__ re-exports it, so callers
+// write `import kinova_py` and the package can also carry pure-Python modules.
+PYBIND11_MODULE(_kinova_py, m)
 {
     m.doc() = "The C++ control chain (ControlCycle, SafetyBounds, loop constants, "
               "sensor-to-tool map), driven from Python.";
@@ -127,6 +133,9 @@ PYBIND11_MODULE(kinova_py, m)
              "Reflex gains: kp [m/s per N], ki [m/s per N.s].")
         .def("setApproachSpeed", &kl::ControlCycle::setApproachSpeed, py::arg("v"),
              "[m/s] approach speed along TASK +z (into the surface) while not in contact.");
+
+    m.attr("kDefaultLambda")      = kl::kDefaultLambda;
+    m.attr("kDefaultToolOffsetZ") = kl::kDefaultToolOffsetZ;
 
     // ── LoopConstants ────────────────────────────────────────────────────────
     m.attr("kLoopPeriodUs")       = kl::kLoopPeriodUs;

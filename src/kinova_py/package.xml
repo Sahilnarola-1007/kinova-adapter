@@ -7,8 +7,9 @@
     pybind11 module exposing the C++ control chain (ControlCycle, SafetyBounds, the shared
     loop constants and the sim sensor-to-tool map) to Python. The compiled C++ is the
     controller; Python only drives it. Links the position-independent builds of
-    kinova_kinematics and control_cycle. pybind11, pytest and numpy come from a Python
-    virtual environment, pinned in requirements.txt; see README.md.
+    kinova_kinematics and control_cycle. Also carries sim_arm, the MuJoCo arm a Python sim
+    runner drives. pybind11, pytest, numpy and mujoco come from a Python virtual
+    environment, pinned in requirements.txt; see README.md.
   </description>
 
   <maintainer email="60265207+Sahilnarola-1007@users.noreply.github.com">Sahil</maintainer>

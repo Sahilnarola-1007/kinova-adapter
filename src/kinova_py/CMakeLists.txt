@@ -74,31 +74,55 @@ message(STATUS "kinova_py: pybind11 ${pybind11_VERSION} at ${pybind11_DIR}, Pyth
 # =============================================================================
 # The module
 # =============================================================================
-pybind11_add_module(kinova_py MODULE src/kinova_py.cpp)
-target_include_directories(kinova_py PRIVATE ${kinova_sim_INCLUDE_DIRS})
-target_link_libraries(kinova_py PRIVATE
+# kinova_py is a Python package: the compiled binding (kinova_py._kinova_py) plus
+# pure-Python modules beside it (sim_arm). The build tree gets the same layout
+# under python/, so the tests import exactly what gets installed.
+set(_package_build_dir "${CMAKE_CURRENT_BINARY_DIR}/python/kinova_py")
+
+pybind11_add_module(_kinova_py MODULE src/kinova_py.cpp)
+target_include_directories(_kinova_py PRIVATE ${kinova_sim_INCLUDE_DIRS})
+target_link_libraries(_kinova_py PRIVATE
   kinova_kinematics::kinova_kinematics_pic
   kinova_lowlevel::control_cycle_pic
   Eigen3::Eigen)
+set_target_properties(_kinova_py PROPERTIES
+  LIBRARY_OUTPUT_DIRECTORY "${_package_build_dir}")
+
+set(_package_py_files __init__.py sim_arm.py)
+foreach(_py ${_package_py_files})
+  configure_file(kinova_py/${_py} "${_package_build_dir}/${_py}" COPYONLY)
+endforeach()
 
 ament_get_python_install_dir(_python_install_dir)
-install(TARGETS kinova_py LIBRARY DESTINATION "${_python_install_dir}")
+install(TARGETS _kinova_py LIBRARY DESTINATION "${_python_install_dir}/kinova_py")
+install(DIRECTORY kinova_py/ DESTINATION "${_python_install_dir}/kinova_py"
+  FILES_MATCHING PATTERN "*.py")
 
 # =============================================================================
 # Tests
 # =============================================================================
-# Run with the venv interpreter against the module in the build tree, so the
-# test never depends on the install step having run.
-#
-# Plugin autoload is off because the ROS environment puts its site-packages on
-# PYTHONPATH, and the venv's pytest would then load ROS's launch_testing plugin,
-# whose dependencies the venv does not carry. The test uses no plugins.
+# Run with the venv interpreter against the package as assembled in the build
+# tree. PYTHONPATH is REPLACED, not appended to: the sourced workspace puts the
+# installed copy (and ROS's site-packages) ahead of anything appended, so an
+# append would test whatever was installed last, and the venv's pytest would
+# also pick up ROS's launch_testing plugin, whose dependencies it does not carry.
+# The working directory is that same package root, because `python -m pytest`
+# puts the working directory first on sys.path.
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(test_kinova_py test/test_kinova_py.py
     PYTHON_EXECUTABLE "${Python_EXECUTABLE}"
-    ENV PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
-    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR})
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/python"
+    ENV PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}/python)
+
+  # The scene comes from kinova_sim's installed share directory, the copy a
+  # consumer outside the workspace would load.
+  get_filename_component(_kinova_sim_models_dir "${kinova_sim_DIR}/../models" ABSOLUTE)
+  ament_add_pytest_test(test_sim_arm test/test_sim_arm.py
+    PYTHON_EXECUTABLE "${Python_EXECUTABLE}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/python"
+    ENV PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}/python
+        KINOVA_SIM_MODELS_DIR=${_kinova_sim_models_dir})
 endif()
 
 ament_package()

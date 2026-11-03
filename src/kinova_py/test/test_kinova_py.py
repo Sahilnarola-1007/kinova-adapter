@@ -9,12 +9,9 @@ import kinova_py as kp
 TOOL_DOWN_DEG = [-2.76, 27.05, 179.26, -94.92, 1.03, -54.07, 85.99]
 TOOL_DOWN_RAD = [math.radians(d) for d in TOOL_DOWN_DEG]
 
-LAMBDA = 0.05          # DLS damping, the ControlCycle default
-TOOL_OFFSET_Z = 0.113  # [m] flange to tip, the ControlCycle default
-
-
 def make_cycle():
-    return kp.ControlCycle(TOOL_DOWN_RAD, kp.SafetyBounds(), LAMBDA, TOOL_OFFSET_Z)
+    return kp.ControlCycle(TOOL_DOWN_RAD, kp.SafetyBounds(),
+                           kp.kDefaultLambda, kp.kDefaultToolOffsetZ)
 
 
 def test_step_with_finite_force_returns_seven_finite_targets():

@@ -38,6 +38,11 @@ namespace kinova_lowlevel {
 
 inline constexpr std::size_t kNumJoints = 7;
 
+/// ControlCycle's default DLS damping and flange-to-tip distance [m], named so
+/// every caller, including the Python binding, reads the one value.
+inline constexpr double kDefaultLambda      = 0.05;
+inline constexpr double kDefaultToolOffsetZ = 0.113;   // [m]
+
 /**
  * @brief One policy action, expressed in the TASK frame.
  *
@@ -96,8 +101,8 @@ public:
      */
     ControlCycle(const std::array<double, kNumJoints>& q_init,
                  const SafetyBounds& bounds,
-                 double lambda        = 0.05,
-                 double tool_offset_z = 0.113);
+                 double lambda        = kDefaultLambda,
+                 double tool_offset_z = kDefaultToolOffsetZ);
 
     /**
      * @brief Run one control cycle.
