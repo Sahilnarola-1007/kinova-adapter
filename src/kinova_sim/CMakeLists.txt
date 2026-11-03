@@ -4,14 +4,15 @@ project(kinova_sim LANGUAGES CXX)
 # =============================================================================
 # kinova_sim — MuJoCo simulation of the Gen3
 # =============================================================================
-# Neither includes nor links kinova_wrapper or the Kortex SDK: the sim runner
-# will call ControlCycle::step() directly, so nothing transport-shaped ever
-# needs to be linked here. The tests depend on kinova_lowlevel only for the
-# shared loop constants. USE_KORTEX_MOCK is not read in this file.
+# Neither includes nor links kinova_wrapper or the Kortex SDK: the sim runner is
+# Python and reaches ControlCycle::step() through the kinova_py binding, so
+# nothing transport-shaped ever needs to be linked here; step1_loop stays
+# hardware/mock only. The tests depend on kinova_lowlevel only for the shared
+# loop constants. USE_KORTEX_MOCK is not read in this file.
 #
-# For now this package only proves the toolchain: it finds MuJoCo, loads the
-# unmodified Menagerie model, and steps it. The model edits (joint ranges,
-# ctrlrange removal) and the insertion scene are recorded in models/gen3/PROVENANCE.md.
+# The package holds the vendored and edited Gen3 model, the insertion scene, the
+# ft_site -> f_tool map, and the tests that guard them. Every model edit is
+# recorded in models/gen3/PROVENANCE.md.
 # =============================================================================
 
 set(CMAKE_CXX_STANDARD 17)
@@ -28,7 +29,6 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 
 find_package(ament_cmake REQUIRED)
-find_package(ament_index_cpp REQUIRED)   # sim_smoke resolves its own share dir
 
 # =============================================================================
 # MuJoCo
@@ -97,14 +97,13 @@ set_target_properties(mujoco::mujoco PROPERTIES
 # =============================================================================
 # Model location
 # =============================================================================
-# The models are plain data files loaded by path at runtime, and the two
-# consumers want different copies of them. The TESTS read the source tree, via
-# the compile definition below, so `colcon test` never depends on the install
-# step having run. sim_smoke reads the INSTALLED copy through ament_index_cpp,
-# so what it exercises is what a consumer outside the workspace would get.
+# The models are plain data files loaded by path at runtime. The tests read the
+# source tree, via the compile definition below, so `colcon test` never depends
+# on the install step having run. The installed copy is for consumers outside
+# the workspace.
 #
-# Either way the path must be absolute: given a relative one, MuJoCo resolves a
-# nested <include> against a doubled directory and the load fails.
+# The path must be absolute: given a relative one, MuJoCo resolves a nested
+# <include> against a doubled directory and the load fails.
 set(KINOVA_SIM_MODELS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/models")
 
 install(DIRECTORY models/ DESTINATION share/${PROJECT_NAME}/models)
@@ -112,24 +111,12 @@ install(DIRECTORY models/ DESTINATION share/${PROJECT_NAME}/models)
 # =============================================================================
 # Headers
 # =============================================================================
-# Header-only so far: SensorToTool.hpp is the ft_site -> f_tool map, used by the
-# tests now and by the sim backend next. Installed and exported so it stays usable from outside
-# this package without becoming a second copy of itself.
+# Header-only: SensorToTool.hpp is the ft_site -> f_tool map, used by the tests
+# and, bound into Python through kinova_py, by the sim arm. Installed and
+# exported so it stays usable from outside this package without becoming a
+# second copy of itself.
 install(DIRECTORY include/ DESTINATION include)
 ament_export_include_directories(include)
-
-# =============================================================================
-# sim_smoke — toolchain proof: load the model, step it, exit 0
-# =============================================================================
-add_executable(sim_smoke src/sim_smoke.cpp)
-target_link_libraries(sim_smoke PRIVATE mujoco::mujoco ament_index_cpp::ament_index_cpp)
-# libmujoco.so lives outside the loader's default search path, so carry its
-# directory in the RPATH instead of asking anyone to set LD_LIBRARY_PATH.
-set_target_properties(sim_smoke PROPERTIES
-  BUILD_RPATH "${MUJOCO_DIR}/lib"
-  INSTALL_RPATH "${MUJOCO_DIR}/lib")
-
-install(TARGETS sim_smoke DESTINATION lib/${PROJECT_NAME})
 
 # =============================================================================
 # Tests
@@ -139,8 +126,7 @@ if(BUILD_TESTING)
 
   # kinova_kinematics is the single source of the SafetyBounds joint limits the
   # range guard compares against — Eigen only, no ROS, no Kortex, no mock flag,
-  # so the kinova_wrapper/Kortex ban is untouched. Test-only: sim_smoke does not
-  # link it.
+  # so the kinova_wrapper/Kortex ban is untouched.
   find_package(kinova_kinematics REQUIRED)
 
   # kinova_lowlevel for kDtS, the loop period the scene timestep must equal.

@@ -16,7 +16,7 @@
 //
 // Units: radians. The model path comes from KINOVA_SIM_MODELS_DIR, which CMake
 // points at the SOURCE tree so these tests never depend on the install step
-// having run. sim_smoke uses the installed share path instead.
+// having run.
 // =============================================================================
 
 #include <gtest/gtest.h>
