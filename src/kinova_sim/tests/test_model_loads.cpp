@@ -11,8 +11,7 @@
 // runner steps, so a guard holds for the whole assembled model.
 //
 // Everything is resolved by NAME through mj_name2id, never by index: the joint
-// and actuator order in the XML is not a contract, and the sim backend has to read the joint
-// count from the model for the same reason.
+// and actuator order in the XML is not a contract.
 //
 // Units: radians. The model path comes from KINOVA_SIM_MODELS_DIR, which CMake
 // points at the SOURCE tree so these tests never depend on the install step

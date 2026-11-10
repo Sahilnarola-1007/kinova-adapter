@@ -77,3 +77,24 @@ def test_holding_the_seeded_pose_stays_finite_and_quiet(settled_arm):
         worst = max(worst, settled_arm.qvel_norm())
         assert settled_arm.qvel_norm() < SETTLED_QVEL
     print(f'max ||qvel|| over {HOLD_STEPS} steps = {worst:.3e} rad/s')
+
+
+def test_settled_hold_pose_has_no_bar_block_contact(settled_arm):
+    # The scene places the block below the sagged tip, so the free-space tare is contact-free.
+    assert settled_arm.contact_summary() == (0, 0.0, 0.0)
+
+
+def test_contact_solref_round_trips_in_direct_form():
+    arm = SimArm(SCENE)
+    arm.set_contact_solref(2.5, 9.0)
+
+    assert arm.contact_solref() == (2.5, 9.0)
+    assert list(arm.model.pair('bar_block').solref) == [-2.5, -9.0]
+
+
+def test_contact_solref_rejects_non_positive_values():
+    arm = SimArm(SCENE)
+    with pytest.raises(ValueError):
+        arm.set_contact_solref(0.0, 1.0)
+    with pytest.raises(ValueError):
+        arm.set_contact_solref(1.0, -1.0)

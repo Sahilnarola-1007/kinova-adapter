@@ -63,6 +63,15 @@ class SimArm:
             self.model, mujoco.mjtObj.mjOBJ_SENSOR, 'ft_force', 'sensor')
         self._ft_force_adr = int(self.model.sensor_adr[ft_force_id])
 
+        # The tool/workpiece contact: the two geoms, and the explicit pair that owns its
+        # solver parameters (geom-level solref would be mixed between the two geoms).
+        self._bar_geom = _require_id(
+            self.model, mujoco.mjtObj.mjOBJ_GEOM, 'handle_bar', 'geom')
+        self._block_geom = _require_id(
+            self.model, mujoco.mjtObj.mjOBJ_GEOM, 'block_top', 'geom')
+        self._bar_block_pair = _require_id(
+            self.model, mujoco.mjtObj.mjOBJ_PAIR, 'bar_block', 'contact pair')
+
     def seed(self, q_rad):
         """Place the arm at q_rad [rad] at rest, with the servo targets on the same pose."""
         q = np.asarray(q_rad, dtype=float)
@@ -98,3 +107,43 @@ class SimArm:
     def qvel_norm(self):
         """||qvel||_2 over the arm's joints [rad/s]: the quantity the settle gate checks."""
         return float(np.linalg.norm(self.data.qvel[self._dof_adr]))
+
+    def contact_summary(self):
+        """Tool bar <-> block contacts: (count, summed normal force [N], deepest penetration [m]).
+
+        Penetration is positive when the geoms overlap. The contacts and their forces are
+        from the last mj_step's collision and solve, the same instant as the sensordata the
+        next step()/read() returns, so call this BEFORE step() to pair it with that reading.
+        """
+        n_contacts = 0
+        normal_sum_n = 0.0
+        penetration_m = 0.0
+        f = np.zeros(6)
+        for i in range(self.data.ncon):
+            c = self.data.contact[i]
+            g0, g1 = int(c.geom[0]), int(c.geom[1])
+            if not ((g0 == self._bar_geom and g1 == self._block_geom) or
+                    (g0 == self._block_geom and g1 == self._bar_geom)):
+                continue
+            mujoco.mj_contactForce(self.model, self.data, i, f)
+            normal_sum_n += float(f[0])
+            penetration_m = max(penetration_m, -float(c.dist))
+            n_contacts += 1
+        return n_contacts, normal_sum_n, penetration_m
+
+    def contact_solref(self):
+        """(stiffness, damping) of the bar_block pair, both positive, in solref's direct form."""
+        k, b = self.model.pair_solref[self._bar_block_pair]
+        return -float(k), -float(b)
+
+    def set_contact_solref(self, stiffness, damping):
+        """Write the bar_block pair's solref as (-stiffness, -damping), MuJoCo's direct form.
+
+        These are the solver's reference-acceleration coefficients, not a spring constant in
+        N/m: what a press actually sees also depends on solimp and on the arm's compliance,
+        so the realised stiffness has to be measured. Takes effect from the next mj_step.
+        """
+        if not (stiffness > 0.0 and damping > 0.0):
+            raise ValueError(f'SimArm: solref stiffness and damping must be positive, '
+                             f'got {stiffness}, {damping}')
+        self.model.pair_solref[self._bar_block_pair] = [-stiffness, -damping]
