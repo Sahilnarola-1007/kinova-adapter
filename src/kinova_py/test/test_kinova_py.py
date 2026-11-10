@@ -1,5 +1,6 @@
 """Smoke tests for the kinova_py binding: the C++ chain is reachable and behaves through it."""
 
+import gc
 import math
 
 import kinova_py as kp
@@ -54,3 +55,52 @@ def test_sensor_to_tool_follows_rz_minus_90():
 
     assert list(wrench.force) == [0.0, 1.0, 0.0]
     assert list(wrench.torque) == [0.0, 0.0, 0.0]
+
+
+def action_channels(a):
+    return [a.f_des, a.vx, a.vy, a.wx, a.wy, a.wz]
+
+
+def test_surface_source_before_contact_asks_for_force_only():
+    src = kp.SurfaceTaskSource(kp.SurfaceTaskProfile(), True)
+
+    assert action_channels(src.at(10.0)) == [src.profile().f_des_n, 0.0, 0.0, 0.0, 0.0, 0.0]
+    assert math.isnan(src.wipeStart())
+    assert math.isnan(src.wipeEnd())
+    assert math.isnan(src.unloadStart())
+
+
+def test_surface_source_wipes_and_unloads_after_first_contact():
+    src = kp.SurfaceTaskSource(kp.SurfaceTaskProfile(), True)
+    p = src.profile()
+    src.onContact(1.0)
+    src.onContact(2.0)   # only the first call counts
+
+    assert src.wipeStart() == 1.0 + p.settle_s
+    # A quarter period into the wipe the sine peaks at A = pi * stroke / T.
+    peak = src.at(src.wipeStart() + p.wipe_period_s / 4.0)
+    assert math.isclose(peak.vx, math.pi * p.stroke_m / p.wipe_period_s, rel_tol=1e-12)
+    assert peak.f_des == p.f_des_n
+    assert src.at(src.unloadStart()).f_des == 0.0
+
+
+def make_holder(period_cycles):
+    # The source is local, so only the holder's keep_alive can keep it alive.
+    src = kp.SurfaceTaskSource(kp.SurfaceTaskProfile(), True)
+    src.onContact(0.0)
+    return kp.ActionHolder(src, period_cycles, kp.kDtS)
+
+
+def test_holder_repeats_one_action_per_period_and_outlives_its_source():
+    period = 5   # owned by this test, not the placeholder policy period
+    holder = make_holder(period)
+    gc.collect()
+
+    # A period boundary one period into the wipe window (contact at 0 s, settle
+    # 3 s), where vx is non-zero and changes from one period to the next.
+    first = int(round(kp.SurfaceTaskProfile().settle_s / kp.kDtS)) + period
+    actions = [action_channels(holder.value(c)) for c in range(first, first + period + 1)]
+
+    assert all(a == actions[0] for a in actions[:period])
+    assert actions[0][1] != 0.0
+    assert actions[period][1] != actions[0][1]

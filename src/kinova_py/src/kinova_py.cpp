@@ -23,6 +23,7 @@
 #include "kinova_kinematics/SafetyFilter.hpp"
 #include "kinova_lowlevel/ControlCycle.hpp"
 #include "kinova_lowlevel/LoopConstants.hpp"
+#include "kinova_lowlevel/SurfaceTaskSource.hpp"
 #include "kinova_sim/SensorToTool.hpp"
 
 namespace py = pybind11;
@@ -136,6 +137,49 @@ PYBIND11_MODULE(_kinova_py, m)
 
     m.attr("kDefaultLambda")      = kl::kDefaultLambda;
     m.attr("kDefaultToolOffsetZ") = kl::kDefaultToolOffsetZ;
+
+    // ── Action sources ───────────────────────────────────────────────────────
+    // ActionSource is bound without a constructor: it exists so ActionHolder
+    // accepts any bound source. Subclassing it in Python would need a pybind11
+    // trampoline, which is not provided.
+    py::class_<kl::ActionSource>(m, "ActionSource",
+                                 "Base of the C++ action sources; not subclassable from Python.")
+        .def("at", &kl::ActionSource::at, py::arg("t"),
+             "Action at t [s], derived from the cycle counter, never the wall clock.");
+
+    py::class_<kl::SurfaceTaskProfile>(m, "SurfaceTaskProfile",
+                                       "Timing and amplitude of the press-and-hold / press-and-wipe script.")
+        .def(py::init<>())
+        .def_readwrite("f_des_n", &kl::SurfaceTaskProfile::f_des_n, "[N] contact force to hold.")
+        .def_readwrite("settle_s", &kl::SurfaceTaskProfile::settle_s, "[s] first contact -> wipe start.")
+        .def_readwrite("wipe_periods", &kl::SurfaceTaskProfile::wipe_periods,
+                       "Out-and-back strokes, whole periods.")
+        .def_readwrite("wipe_period_s", &kl::SurfaceTaskProfile::wipe_period_s,
+                       "[s] one out-and-back stroke.")
+        .def_readwrite("stroke_m", &kl::SurfaceTaskProfile::stroke_m, "[m] excursion along TASK +x.")
+        .def_readwrite("hold_after_s", &kl::SurfaceTaskProfile::hold_after_s, "[s] wipe end -> unload.");
+
+    py::class_<kl::SurfaceTaskSource, kl::ActionSource>(m, "SurfaceTaskSource",
+                                                        "Scripted press-and-hold or press-and-wipe; phases timed from first contact.")
+        .def(py::init<const kl::SurfaceTaskProfile&, bool>(), py::arg("profile"), py::arg("wipe"),
+             "wipe False = hold only, no tangential motion at any time.")
+        .def("onContact", &kl::SurfaceTaskSource::onContact, py::arg("t"),
+             "Report contact at t [s]; only the first call counts.")
+        .def("wipeStart", &kl::SurfaceTaskSource::wipeStart, "[s] NaN until first contact.")
+        .def("wipeEnd", &kl::SurfaceTaskSource::wipeEnd, "[s] NaN until first contact.")
+        .def("unloadStart", &kl::SurfaceTaskSource::unloadStart, "[s] NaN until first contact.")
+        .def("profile", &kl::SurfaceTaskSource::profile, "Copy of the profile it was built with.");
+
+    // The holder keeps only a reference to its source, so keep_alive ties the
+    // source's lifetime to the holder's.
+    py::class_<kl::ActionHolder>(m, "ActionHolder",
+                                 "The policy-rate boundary: one source action serves period_cycles cycles.")
+        .def(py::init<const kl::ActionSource&, uint32_t, double>(),
+             py::arg("src"), py::arg("period_cycles"), py::arg("dt_s"), py::keep_alive<1, 2>(),
+             "period_cycles is an integer cycle count (0 is treated as 1); dt_s [s] converts cycles to t.")
+        .def("value", &kl::ActionHolder::value, py::arg("cycle"),
+             "Action for this cycle. Call exactly once per cycle, in order: on a period boundary "
+             "it pulls a fresh action from the source.");
 
     // ── LoopConstants ────────────────────────────────────────────────────────
     m.attr("kLoopPeriodUs")       = kl::kLoopPeriodUs;
