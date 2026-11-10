@@ -13,15 +13,23 @@ object code runs whether the caller is the arm's loop or a Python simulation.
 | `CycleResult` | `kinova_lowlevel::CycleResult` | read-only; q_send [rad], vz [m/s] TASK z, f_n [N] |
 | `InterventionCounter` | `InterventionCounter` | read-only counts |
 | `ControlCycle` | `kinova_lowlevel::ControlCycle` | radians in, radians out; f_tool [N] computeFK TOOL frame |
+| `ControlCycle.setReflexGains(kp, ki)` | `kinova_lowlevel::ControlCycle::setReflexGains` | kp [m/s per N], ki [m/s per N.s]; rebuilds the reflex, so its integral restarts at zero |
 | `kDtS`, `kLoopPeriodUs`, `kPolicyPeriodCycles`, `kGapAbortDeg`, `kHoldAbortCycles`, `kForceOverloadN`, `gateTangentialChannels`, `overloadTripped` | `kinova_lowlevel/LoopConstants.hpp` | as in the header |
 | `ToolWrench`, `sensorToTool` | `kinova_sim/SensorToTool.hpp` | site axes in, TOOL frame out |
 | `kDefaultLambda`, `kDefaultToolOffsetZ` | `kinova_lowlevel/ControlCycle.hpp` | ControlCycle's defaults; tool offset [m] |
+| `ActionSource` | `kinova_lowlevel::ActionSource` | `at(t)`, t [s]; base class only, no constructor |
+| `SurfaceTaskProfile` | `kinova_lowlevel::SurfaceTaskProfile` | all fields read/write; N, s, m |
+| `SurfaceTaskSource` | `kinova_lowlevel::SurfaceTaskSource` | `onContact(t)`, `at(t)`, `wipeStart()`/`wipeEnd()`/`unloadStart()` [s], NaN before first contact |
+| `ActionHolder` | `kinova_lowlevel::ActionHolder` | `value(cycle)`: once per cycle, in order; keeps its source alive |
 
 Joint vectors are Python lists of 7 floats; 3-vectors and 3x3 rotations are numpy arrays. Both
 conversions copy, so editing an element of a returned array does not change the C++ object:
 assign the whole field instead (`b.joint_pos_max = [...]`). `ControlCycle`'s damping argument is
 named `lambda_`, because `lambda` is a Python keyword. The constructor has no defaults; pass
 `kinova_py.kDefaultLambda` and `kinova_py.kDefaultToolOffsetZ` to use the C++ ones.
+
+`ActionSource` cannot be subclassed from Python: a Python-defined source would need a pybind11
+trampoline, which is not provided. Use the bound C++ sources.
 
 ## The simulated arm
 
@@ -35,6 +43,9 @@ presents the arm in radians and newtons:
 | `settle()` | 2000 steps at the current targets; raises if `‖qvel‖ ≥ 1e-3 rad/s` afterwards |
 | `step(q_send_rad)` | set the targets, read, ONE `mj_step`; returns the pre-step `(q_rad, f_tool)` |
 | `read()` | `(q_rad, f_tool)` without stepping |
+| `contact_summary()` | `handle_bar` / `block_top` contacts: `(count, summed normal force [N], deepest penetration [m], positive = overlap)`, same instant as the next `step()`'s reading |
+| `contact_solref()` | `(stiffness, damping)` of the `bar_block` pair, positive, solref's direct form |
+| `set_contact_solref(stiffness, damping)` | write the pair's solref as `(-stiffness, -damping)`; solver coefficients, not N/m |
 | `model`, `data` | the MuJoCo objects, e.g. for `mujoco.viewer` |
 
 `f_tool` [N] is the force ON the tool in the computeFK TOOL frame, converted by the bound
@@ -79,3 +90,43 @@ source install/setup.bash
 ~/venvs/kinova_sim/bin/python3 -c "import kinova_py; print(kinova_py.kDtS)"
 ~/venvs/kinova_sim/bin/python3 -c "from kinova_py.sim_arm import SimArm"
 ```
+
+## Simulated surface run
+
+`scripts/run_surface.py` drives `ControlCycle` against `SimArm` through approach, a 5 N press,
+hold and unload, and writes one CSV row per cycle. From the workspace root, with ROS and the
+workspace sourced:
+
+```bash
+source install/setup.bash
+~/venvs/kinova_sim/bin/python3 src/kinova_py/scripts/run_surface.py [--out-dir DIR] [--scene XML] \
+    [--kp KP --ki KI] [--contact-solref-k K] [--settle-s S] [--wipe-periods N]
+```
+
+The default output is `~/kinova_learning/runs/<timestamp>_sim_hold/log.csv`; the default scene is
+kinova_sim's installed `insertion_scene.xml`.
+
+| Option | Sets |
+|---|---|
+| `--kp`, `--ki` | reflex gains through `setReflexGains`; both or neither |
+| `--contact-solref-k` | `bar_block` solref stiffness, direct form; damping scaled by `sqrt(k / k_scene)` so the damping ratio stays fixed |
+| `--settle-s` | `SurfaceTaskProfile.settle_s` [s], first contact to the wipe window |
+| `--wipe-periods` | `SurfaceTaskProfile.wipe_periods`; 0 leaves only settle and hold-after |
+| `--max-cycles` | backstop on the run length, default 60000 |
+
+An option left out is not written, so a bare run uses the scene, the C++ gains and the profile
+defaults. The summary prints the solref and gains in use and the achieved contact stiffness,
+f_n / penetration over the last second before unloadStart. The same figures, with the settings,
+go to `summary.json` beside the CSV; the drivers below read that file.
+
+`scripts/sweep_robustness.py [--out-dir DIR]` runs the surface run over a grid of contact solref
+stiffness and reflex kp, sizes each hold from a predicted time constant, and classifies every cell
+from the last 2 s before unloadStart as CONVERGED, DID NOT CONVERGE, STUCK or UNSTABLE. The rules,
+thresholds and window are in its docstring. It prints a per-cell report and the verdict and
+achieved-stiffness tables, and writes `sweep_results.json`.
+
+`scripts/calibrate_contact.py --out-dir DIR [--k K ...] [--settle-s S]` runs the surface run once
+per solref stiffness, with no wipe window, and tabulates the achieved stiffness of each. It is a
+measurement for choosing a sweep grid; nothing inverts it. The script sits in `scripts/` rather than the package
+root because Python puts the script's directory first on `sys.path`, and at the root that
+directory holds the source `kinova_py/`, which would shadow the installed package.
