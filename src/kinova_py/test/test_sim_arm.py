@@ -45,6 +45,14 @@ R_BASE_SURFACE = np.array([[1.0,  0.0,  0.0],
                            [0.0, -1.0,  0.0],
                            [0.0,  0.0, -1.0]])
 
+# Torque tests. The gate is test_ft_sign's kSidewaysTolFrac, copied because it lives in a
+# .cpp: every tared t_tool component must land within this fraction of |expected|, so a
+# torque on the wrong axis or with the wrong sign fails.
+WRENCH_TOL_FRAC = 0.05
+TOOL_TORQUE_NM = 0.5
+WRENCH_LOAD_STEPS = 2000
+TOOL_TIP_FROM_FT_SITE_M = 0.085   # tool z [m]; tool_tip sits this far beyond ft_site
+
 
 @pytest.fixture
 def settled_arm():
@@ -187,6 +195,77 @@ def test_contact_solref_persists_across_reset():
     arm.reset(TOOL_DOWN_RAD)
 
     assert arm.contact_solref() == (2.5, 9.0)
+
+
+def tool_rotation(arm):
+    """Tool axes in world, from body `tool` rather than ft_site's quat, so the Rz(-90 deg)
+    inside sensorToTool cannot cancel against the same rotation used to build the load."""
+    return arm.data.xmat[arm.model.body('tool').id].reshape(3, 3)
+
+
+def tared_loaded_wrench(arm, f_tool_n, r_tool_m, t_tool_nm):
+    """Tared (f_tool [N], t_tool [N.m]) after holding a load on body `tool`: force f_tool_n
+    at point r_tool_m from ft_site, plus a pure torque t_tool_nm, all in the TOOL frame.
+
+    xfrc_applied acts at the body's centre of mass, so the force's moment about that point
+    goes into its torque half. qfrc_applied cannot stand in: it is a joint-space force and
+    never reaches the body wrench the sensor reads."""
+    arm.reset(TOOL_DOWN_RAD)
+    _, f_free, t_free = arm.read_wrench()
+    tool = arm.model.body('tool').id
+    site = arm.model.site('ft_site').id
+    for _ in range(WRENCH_LOAD_STEPS):
+        R = tool_rotation(arm)
+        p_world = arm.data.site_xpos[site] + R @ r_tool_m
+        f_world = R @ f_tool_n
+        arm.data.xfrc_applied[tool, :3] = f_world
+        arm.data.xfrc_applied[tool, 3:] = (R @ t_tool_nm
+                                           + np.cross(p_world - arm.data.xipos[tool], f_world))
+        arm.step_wrench(TOOL_DOWN_RAD)
+    _, f_tool, t_tool = arm.read_wrench()
+    return f_tool - f_free, t_tool - t_free
+
+
+@pytest.mark.parametrize('axis', [0, 1, 2])
+def test_pure_torque_about_each_tool_axis_reads_back(axis):
+    expected = np.zeros(3)
+    expected[axis] = TOOL_TORQUE_NM
+    arm = SimArm(SCENE)
+    _, t_tool = tared_loaded_wrench(arm, np.zeros(3), np.zeros(3), expected)
+    print(f'+{TOOL_TORQUE_NM} N.m about tool axis {axis}: tared t_tool {t_tool} N.m')
+    assert np.all(np.abs(t_tool - expected) < WRENCH_TOL_FRAC * TOOL_TORQUE_NM)
+
+
+@pytest.mark.parametrize('f_tool_n, r_tool_m', [
+    ([5.0, 0.0, 0.0], [0.0, 0.0, TOOL_TIP_FROM_FT_SITE_M]),
+    ([0.0, 5.0, 0.0], [0.0, 0.0, TOOL_TIP_FROM_FT_SITE_M]),
+    ([2.0, -3.0, -4.0], [-0.04, 0.02, 0.07]),
+])
+def test_offset_force_reads_back_as_r_cross_f_about_ft_site(f_tool_n, r_tool_m):
+    f_tool_n = np.array(f_tool_n)
+    r_tool_m = np.array(r_tool_m)
+    expected = np.cross(r_tool_m, f_tool_n)
+    arm = SimArm(SCENE)
+    _, t_tool = tared_loaded_wrench(arm, f_tool_n, r_tool_m, np.zeros(3))
+    print(f'F {f_tool_n} N at r {r_tool_m} m: tared t_tool {t_tool} N.m, r x F {expected}')
+    assert np.all(np.abs(t_tool - expected) < WRENCH_TOL_FRAC * np.linalg.norm(expected))
+
+
+def test_torque_stays_finite_through_a_reset():
+    arm = SimArm(SCENE)
+    arm.seed(TOOL_DOWN_RAD)
+    arm.settle()
+    pressed = []
+    for k in range(RAMP_STEPS + RAMP_HOLD_STEPS):
+        q_send = list(TOOL_DOWN_RAD)
+        q_send[1] += RAMP_J2_RAD * min(k + 1, RAMP_STEPS) / RAMP_STEPS
+        pressed.append(arm.step_wrench(q_send)[2])
+
+    arm.reset(TOOL_DOWN_RAD)
+    held = [arm.step_wrench(TOOL_DOWN_RAD)[2] for _ in range(HOLD_STEPS)]
+
+    assert np.all(np.isfinite(pressed))
+    assert np.all(np.isfinite(held))
 
 
 def test_contact_solref_rejects_non_positive_values():

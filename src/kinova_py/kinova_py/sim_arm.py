@@ -62,6 +62,9 @@ class SimArm:
         ft_force_id = _require_id(
             self.model, mujoco.mjtObj.mjOBJ_SENSOR, 'ft_force', 'sensor')
         self._ft_force_adr = int(self.model.sensor_adr[ft_force_id])
+        ft_torque_id = _require_id(
+            self.model, mujoco.mjtObj.mjOBJ_SENSOR, 'ft_torque', 'sensor')
+        self._ft_torque_adr = int(self.model.sensor_adr[ft_torque_id])
 
         # The tool/workpiece contact: the two geoms, and the explicit pair that owns its
         # solver parameters (geom-level solref would be mixed between the two geoms).
@@ -118,6 +121,29 @@ class SimArm:
         f_raw = self.data.sensordata[self._ft_force_adr:self._ft_force_adr + 3].copy()
         f_tool = np.array(sensorToTool(f_raw, np.zeros(3)).force)
         return q_rad, f_tool
+
+    def step_wrench(self, q_send_rad):
+        """step() with the torque: command, advance one mj_step, return the pre-step
+        (q_rad, f_tool, t_tool) as read_wrench() gives it."""
+        self.data.ctrl[self._actuator_id] = np.asarray(q_send_rad, dtype=float)
+        feedback = self.read_wrench()
+        mujoco.mj_step(self.model, self.data)
+        return feedback
+
+    def read_wrench(self):
+        """Return (q_rad [rad], f_tool [N], t_tool [N.m]) without stepping.
+
+        Both are ON the tool, computeFK TOOL frame, untared, from one sensorToTool() call.
+        t_tool is taken about ft_site's origin, the tool-side face of the sensor housing:
+        MuJoCo reports a torque sensor about its site's origin. Whether the real sensor
+        reports about the same point is unverified; a reference point further along tool z
+        changes t_tool.x and t_tool.y by that offset times the lateral force.
+        """
+        q_rad = self.data.qpos[self._qpos_adr].copy()
+        f_raw = self.data.sensordata[self._ft_force_adr:self._ft_force_adr + 3].copy()
+        t_raw = self.data.sensordata[self._ft_torque_adr:self._ft_torque_adr + 3].copy()
+        w = sensorToTool(f_raw, t_raw)
+        return q_rad, np.array(w.force), np.array(w.torque)
 
     def qvel_norm(self):
         """||qvel||_2 over the arm's joints [rad/s]: the quantity the settle gate checks."""
