@@ -90,6 +90,21 @@ class SimArm:
                 f'SimArm: not settled after {SETTLE_STEPS} steps: '
                 f'||qvel|| = {speed:.3e} rad/s (gate {SETTLED_QVEL:.0e})')
 
+    def reset(self, q_start_rad):
+        """Start a new episode at q_start_rad [rad]: clear all of data, then seed() and settle().
+
+        mj_resetData returns data to its defaults: time 0, qpos to the model's qpos0, qvel,
+        ctrl, applied forces and the solver's warm-start acceleration zeroed, contacts and
+        constraint rows dropped, sensordata cleared. Raises like settle() if the arm is still
+        moving afterwards.
+
+        The model is not touched: a solref written with set_contact_solref() persists across
+        reset(), so the caller re-applies whatever an episode needs.
+        """
+        mujoco.mj_resetData(self.model, self.data)
+        self.seed(q_start_rad)
+        self.settle()
+
     def step(self, q_send_rad):
         """Command q_send_rad [rad], advance one mj_step, return the pre-step (q_rad, f_tool)."""
         self.data.ctrl[self._actuator_id] = np.asarray(q_send_rad, dtype=float)

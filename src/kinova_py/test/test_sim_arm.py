@@ -11,7 +11,8 @@ import os
 import numpy as np
 import pytest
 
-from kinova_py.sim_arm import SETTLED_QVEL, SimArm
+import kinova_py as kp
+from kinova_py.sim_arm import NUM_JOINTS, SETTLED_QVEL, SimArm
 
 SCENE = os.path.join(os.environ['KINOVA_SIM_MODELS_DIR'], 'gen3', 'insertion_scene.xml')
 
@@ -29,6 +30,20 @@ POSITION_GATE_M = 1e-5   # 0.01 mm
 FORCE_GATE_N = 0.01
 
 HOLD_STEPS = 1000
+
+# Reset tests. The ramp lowers the tool into the block through joint 2, so the first run
+# ends in contact with a live warm start, which is what reset() has to clear.
+RAMP_J2_RAD = 0.015
+RAMP_STEPS = 1000
+RAMP_HOLD_STEPS = 1000
+# The chain run reaches first contact near cycle 2850 and closes the contact switch near
+# 2900, so 3500 cycles end with the reflex pressing.
+CHAIN_STEPS = 3500
+CHAIN_F_DES_N = 5.0
+# Taught horizontal surface: columns are task x, y, z in base axes; task z = base -z.
+R_BASE_SURFACE = np.array([[1.0,  0.0,  0.0],
+                           [0.0, -1.0,  0.0],
+                           [0.0,  0.0, -1.0]])
 
 
 @pytest.fixture
@@ -90,6 +105,88 @@ def test_contact_solref_round_trips_in_direct_form():
 
     assert arm.contact_solref() == (2.5, 9.0)
     assert list(arm.model.pair('bar_block').solref) == [-2.5, -9.0]
+
+
+def wrap_pi(a):
+    """Angle [rad] to (-pi, pi], the form ControlCycle.step() expects."""
+    w = math.fmod(a, 2.0 * math.pi)
+    if w < 0.0:
+        w += 2.0 * math.pi
+    return w - 2.0 * math.pi if w > math.pi else w
+
+
+def ramp_press_trace(arm):
+    """(q, f_tool) of every step() while joint 2 ramps the tool into the block, then holds."""
+    trace = []
+    for k in range(RAMP_STEPS + RAMP_HOLD_STEPS):
+        q_send = list(TOOL_DOWN_RAD)
+        q_send[1] += RAMP_J2_RAD * min(k + 1, RAMP_STEPS) / RAMP_STEPS
+        q_rad, f_tool = arm.step(q_send)
+        trace.append(np.concatenate([q_rad, f_tool]))
+    return np.array(trace)
+
+
+def chain_approach_trace(arm):
+    """(q, f_tool) of every step() with a fresh ControlCycle driving the approach, and
+    whether the contact switch closed. Same per-cycle order as the surface runner."""
+    _, tare = arm.read()
+    cycle = kp.ControlCycle(TOOL_DOWN_RAD, kp.SafetyBounds(),
+                            kp.kDefaultLambda, kp.kDefaultToolOffsetZ)
+    cycle.setTaskFrame(R_BASE_SURFACE)
+    q_send = list(TOOL_DOWN_RAD)
+    trace = []
+    touched = False
+    for _ in range(CHAIN_STEPS):
+        q_rad, f_raw = arm.step(q_send)
+        trace.append(np.concatenate([q_rad, f_raw]))
+        action = kp.Action()
+        action.f_des = CHAIN_F_DES_N
+        kp.gateTangentialChannels(action, cycle.inContact())
+        r = cycle.step([wrap_pi(q) for q in q_rad], action, f_raw - tare, kp.kDtS)
+        touched = touched or r.in_contact
+        if r.ik_ok and not math.isnan(r.w):
+            q_send = list(r.q_send)
+    return np.array(trace), touched
+
+
+def test_reset_reproduces_a_ramp_press_bit_for_bit():
+    arm = SimArm(SCENE)
+    arm.seed(TOOL_DOWN_RAD)
+    arm.settle()
+    first = ramp_press_trace(arm)
+    contacts_at_end = arm.contact_summary()[0]
+
+    arm.reset(TOOL_DOWN_RAD)
+    second = ramp_press_trace(arm)
+
+    peak = float(np.max(np.linalg.norm(first[:, NUM_JOINTS:], axis=1)))
+    print(f'ramp press: peak |f_tool| {peak:.3f} N, bar/block contacts at the end {contacts_at_end}')
+    assert np.all(np.isfinite(first))
+    assert np.all(np.isfinite(second))
+    assert contacts_at_end > 0
+    assert np.array_equal(first, second)
+
+
+def test_reset_reproduces_a_control_cycle_approach_bit_for_bit():
+    arm = SimArm(SCENE)
+    arm.seed(TOOL_DOWN_RAD)
+    arm.settle()
+    first, first_touched = chain_approach_trace(arm)
+
+    arm.reset(TOOL_DOWN_RAD)
+    second, second_touched = chain_approach_trace(arm)
+
+    assert first_touched
+    assert second_touched
+    assert np.array_equal(first, second)
+
+
+def test_contact_solref_persists_across_reset():
+    arm = SimArm(SCENE)
+    arm.set_contact_solref(2.5, 9.0)
+    arm.reset(TOOL_DOWN_RAD)
+
+    assert arm.contact_solref() == (2.5, 9.0)
 
 
 def test_contact_solref_rejects_non_positive_values():
