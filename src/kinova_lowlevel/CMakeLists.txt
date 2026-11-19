@@ -91,7 +91,8 @@ foreach(_suffix "" "_pic")
   add_library(${_target} STATIC
     src/ControlCycle.cpp
     src/ActionSource.cpp
-    src/CsvLogger.cpp)
+    src/CsvLogger.cpp
+    src/GravityCompensator.cpp)
 
   target_include_directories(${_target} PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -210,6 +211,10 @@ if(BUILD_TESTING)
   # Shared loop rules: header-only, no SDK, so it runs in both trees.
   ament_add_gtest(test_loop_rules tests/test_loop_rules.cpp)
   target_link_libraries(test_loop_rules control_cycle)
+
+  # Tool-weight compensation: pure math, no SDK, so it runs in both trees.
+  ament_add_gtest(test_gravity_compensator tests/test_gravity_compensator.cpp)
+  target_link_libraries(test_gravity_compensator control_cycle)
 
   # Force mailbox: header-only, no ROS, no SDK. With ENABLE_TSAN=ON only this
   # target is built with ThreadSanitizer. Use a separate build tree for it
