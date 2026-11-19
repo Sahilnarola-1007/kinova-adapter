@@ -135,9 +135,9 @@ class SimArm:
 
         Both are ON the tool, computeFK TOOL frame, untared, from one sensorToTool() call.
         t_tool is taken about ft_site's origin, the tool-side face of the sensor housing:
-        MuJoCo reports a torque sensor about its site's origin. Whether the real sensor
-        reports about the same point is unverified; a reference point further along tool z
-        changes t_tool.x and t_tool.y by that offset times the lateral force.
+        MuJoCo reports a torque sensor about its site's origin.
+        [SPEC — MAE support] torque is reported about the sensor's tool-side
+        face, which is ft_site.
         """
         q_rad = self.data.qpos[self._qpos_adr].copy()
         f_raw = self.data.sensordata[self._ft_force_adr:self._ft_force_adr + 3].copy()

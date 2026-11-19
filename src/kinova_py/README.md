@@ -45,7 +45,7 @@ presents the arm in radians and newtons:
 | `step(q_send_rad)` | set the targets, read, ONE `mj_step`; returns the pre-step `(q_rad, f_tool)` |
 | `read()` | `(q_rad, f_tool)` without stepping |
 | `step_wrench(q_send_rad)` | as `step()`, returning the pre-step `(q_rad, f_tool, t_tool)` |
-| `read_wrench()` | `(q_rad, f_tool, t_tool)` without stepping; `t_tool` [N·m] about `ft_site`'s origin, the housing's tool-side face [UNVERIFIED — the real sensor's reference point] |
+| `read_wrench()` | `(q_rad, f_tool, t_tool)` without stepping; `t_tool` [N·m] about `ft_site`'s origin, the housing's tool-side face [SPEC — MAE support] torque is reported about the sensor's tool-side face, which is ft_site. |
 | `contact_summary()` | `handle_bar` / `block_top` contacts: `(count, summed normal force [N], deepest penetration [m], positive = overlap)`, same instant as the next `step()`'s reading |
 | `contact_solref()` | `(stiffness, damping)` of the `bar_block` pair, positive, solref's direct form |
 | `set_contact_solref(stiffness, damping)` | write the pair's solref as `(-stiffness, -damping)`; solver coefficients, not N/m |

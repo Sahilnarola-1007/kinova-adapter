@@ -46,7 +46,8 @@
            hardware reading and the sim exercises the same sensor->tool rotation the
            hardware does. Undone by sensorToTool() in SensorToTool.hpp.
            The 0.028 m origin is the sensor's tool-side face
-           [UNVERIFIED — MAE datasheet reference point]. -->
+           [SPEC — MAE support] torque is reported about the sensor's tool-side face,
+           which is ft_site. -->
       <site name="ft_site" pos="0 0 0" quat="0.70711 0 0 -0.70711"/>
 
       <!-- Handle: base disk, then a cross bar on two legs. Masses sum to 0.10 kg

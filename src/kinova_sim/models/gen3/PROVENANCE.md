@@ -273,7 +273,7 @@ value inside it is in the **computeFK tool frame**, `+z` away from the flange.
 | `ft_sensor` at `pos="0 0 -0.061525" quat="0 1 0 0"` | `pinch_site` in `gen3.xml`. The computeFK frame-7 → `pinch_site` rotation is identity to 12 decimals |
 | Sensor housing Ø63 mm × 28 mm, flange face at z = 0 | [SOURCE: physical hardware] |
 | Sensor housing mass 0.225 kg | [SOURCE: physical hardware] |
-| `ft_site` at z = 0.028 m, owned by body `tool` | sensor's tool-side face [UNVERIFIED — MAE datasheet reference point]; owning body per E5 |
+| `ft_site` at z = 0.028 m, owned by body `tool` | sensor's tool-side face [SPEC — MAE support] torque is reported about the sensor's tool-side face, which is ft_site; owning body per E5 |
 | `ft_site` `quat="0.70711 0 0 -0.70711"` = Rz(−90°) | the MAE sensor mount: sensor +x = tool −y, sensor +y = tool +x; see E6 |
 | Handle base disk Ø63 mm × 10 mm (z 0.028–0.038) | [SOURCE: physical hardware] |
 | Bar capsule radius 0.015 m, 0.150 m overall, axis along tool **+x** | [SOURCE: physical hardware]. MuJoCo capsule `size` is the half-length of the cylindrical section, so 0.060 + 2 × 0.015 = 0.150 overall |
