@@ -87,21 +87,33 @@
 // real-time too, which is exactly what this ordering avoids.
 //
 // FORCE. The loop reads the newest /wrench_raw sample from the mailbox every
-// cycle, logs it raw with its age, and passes the raw tool-frame vector to
-// step(). The projection onto the task normal and the single sign flip happen
-// inside step(); this file never changes the sign. Until the first sample
-// arrives, and whenever the newest sample is older than kForceMaxAgeUs, the
-// vector passed is NaN, which step() treats as "no force information": vz
-// stays zero. The raw sample is still logged, with f_used = 0.
+// cycle and logs it raw with its age. In hold and wipe the GravityCompensator
+// removes the tool's weight and the stored bias from the raw wrench, at the
+// measured pose, and the corrected tool-frame force is what step() receives.
+// The projection onto the task normal and the single sign flip happen inside
+// step(); neither this file nor the compensator changes the sign. Until the
+// first sample arrives, whenever the newest sample is older than
+// kForceMaxAgeUs, and whenever the compensator refuses, the vector passed is
+// NaN, which step() treats as "no force information": vz stays zero. The raw
+// sample is still logged, with f_used = 0 when it was too old. Free mode does
+// not tare, so it always passes NaN; its f_des is zero, so vz is zero either
+// way.
 //
-// TARE. The sensor is tared by the sensor node, in free space, at the start
-// pose, before this program runs. In hold and wipe the hardware build reads
-// the force for kTareCheckMs before entering low-level servoing and refuses to
-// start if the mean along the task normal exceeds kTareMaxN.
+// TARE. The sensor node biases the sensor (BIAS_SET) in free space at the
+// start pose before this program runs, which zeroes the reading WITH the
+// tool's weight on it. In hold and wipe, before entering low-level servoing,
+// the compensator tares over every sample of a kTareCheckMs window at the
+// measured start pose. The stored force bias is then minus the tool weight at
+// that pose, so its magnitude must equal mass * g; the program refuses to
+// start if the two differ by more than kTareMaxN. Mass and CoG come from
+// --tool-mass and --tool-cog, required in hold and wipe. The tare values are
+// written to step1_loop_meta.txt beside the CSV.
 //
 // MOCK. The mock build seeds the arm at kMockStartPoseDeg and replaces the
 // sensor with a MockSurface kMockSurfaceGapM below the start tip, so hold and
-// wipe run end to end without hardware.
+// wipe run end to end without hardware. In hold and wipe the mock reading also
+// carries the tool's weight as a biased sensor would, G(q_true) - G(q_start),
+// and the mock tares and runs the start check exactly as the hardware build.
 // =============================================================================
 
 #include "kinova_lowlevel/ActionSource.hpp"
@@ -110,6 +122,7 @@
 #include "kinova_lowlevel/ForceGate.hpp"
 #include "kinova_lowlevel/ForceMailbox.hpp"
 #include "kinova_lowlevel/ForceSubscriber.hpp"
+#include "kinova_lowlevel/GravityCompensator.hpp"
 #include "kinova_lowlevel/LoopConstants.hpp"
 #include "kinova_lowlevel/SurfaceTaskSource.hpp"
 
@@ -122,9 +135,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -191,11 +207,12 @@ constexpr int kRtCpu      = 2;
 // speed, 20 ms is 40 um of travel.
 constexpr int64_t kForceMaxAgeNs = 20'000'000;
 
-// Free-space force check before the loop (hold and wipe, hardware only).
-// The mean along the task normal must stay below the contact-off threshold
-// (0.5 N, ControlCycle), or the switch could read the tare offset as contact.
+// Tare and start check before the loop (hold and wipe).
+// The stored force bias must match the tool weight to within the contact-off
+// threshold (0.5 N, ControlCycle); a larger mismatch is a contact during the
+// bias or the tare, or a wrong mass, and the switch could read it as contact.
 constexpr double kTareMaxN          = 0.5;    // [N]
-constexpr int    kTareCheckMs       = 200;    // [ms] averaging window
+constexpr int    kTareCheckMs       = 200;    // [ms] tare averaging window
 constexpr int    kFirstSampleWaitMs = 2000;   // [ms] no sample by then = sensor not running
 
 // Task frame: a taught horizontal surface. Columns are task x, y, z in base
@@ -230,9 +247,25 @@ const char* modeName(RunMode m) {
     return "?";
 }
 
-// Reads the mode from the command line. ROS arguments are ignored. Returns
-// false on an argument it does not recognise.
-bool parseMode(int argc, char** argv, RunMode& mode) {
+// Tool payload from the command line: mass [kg] and centre of gravity [m] in
+// the tool frame of computeFK, measured from ft_site, the point the sensor
+// reports torque about.
+struct ToolArgs {
+    std::optional<double>          mass_kg;
+    std::optional<Eigen::Vector3d> cog_m;
+};
+
+// Parses one number, refusing trailing characters and non-finite values.
+bool parseNumber(const char* s, double& v) {
+    char* end = nullptr;
+    v = std::strtod(s, &end);
+    return end != s && *end == '\0' && std::isfinite(v);
+}
+
+// Reads the mode and the tool payload from the command line. ROS arguments are
+// ignored. Returns false on an argument it does not recognise or a malformed
+// number. Whether the payload is required depends on the mode; main() checks.
+bool parseArgs(int argc, char** argv, RunMode& mode, ToolArgs& tool) {
     mode = RunMode::kFree;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -240,6 +273,20 @@ bool parseMode(int argc, char** argv, RunMode& mode) {
         if      (a == "free") mode = RunMode::kFree;
         else if (a == "hold") mode = RunMode::kHold;
         else if (a == "wipe") mode = RunMode::kWipe;
+        else if (a == "--tool-mass") {
+            double m = 0.0;
+            if (i + 1 >= argc || !parseNumber(argv[i + 1], m)) return false;
+            tool.mass_kg = m;
+            i += 1;
+        } else if (a == "--tool-cog") {
+            Eigen::Vector3d c;
+            if (i + 3 >= argc) return false;
+            for (int k = 0; k < 3; ++k) {
+                if (!parseNumber(argv[i + 1 + k], c[k])) return false;
+            }
+            tool.cog_m = c;
+            i += 3;
+        }
         else return false;
     }
     return true;
@@ -349,6 +396,10 @@ struct Sample {
     uint8_t  in_contact;
     double   vz;
     uint8_t  f_used;         // 1 if the sample was fresh enough to pass to step()
+    // The wrench with the tool's weight and the bias removed [N, N*m], tool
+    // frame; its force part is what step() received. NaN whenever step()
+    // received NaN.
+    double   f_corr[6];
 };
 
 // Nearest-rank percentile. Takes its argument by value because it sorts, and
@@ -362,13 +413,18 @@ double percentile(std::vector<double> v, double p) {
     return v[idx - 1];
 }
 
+kl::Wrench6 toWrench(const kl::ForceSample& s) {
+    kl::Wrench6 w;
+    w << s.fx, s.fy, s.fz, s.tx, s.ty, s.tz;
+    return w;
+}
+
 #ifndef USE_KORTEX_MOCK
-// Mean measured force along the task normal over kTareCheckMs, with the arm at
-// q. Runs before low-level servoing, so sleeping here costs nothing. Returns
-// false, with the reason, if no sample arrives or the mean is too large.
-bool freeSpaceForceOk(kl::ForceMailbox& mailbox, const kl::ControlCycle& chain,
-                      const std::array<double, kl::kNumJoints>& q,
-                      double& mean_fn, std::string& why) {
+// Every new sample received over kTareCheckMs, with the arm still. Runs before
+// low-level servoing, so sleeping here costs nothing. Returns false, with the
+// reason, if no sample arrives.
+bool collectTareWindow(kl::ForceMailbox& mailbox, std::vector<kl::Wrench6>& window,
+                       std::string& why) {
     kl::ForceSample s{};
     const auto t_give_up = std::chrono::steady_clock::now()
                          + std::chrono::milliseconds(kFirstSampleWaitMs);
@@ -381,42 +437,117 @@ bool freeSpaceForceOk(kl::ForceMailbox& mailbox, const kl::ControlCycle& chain,
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
-    double sum = 0.0;
-    int    n   = 0;
     uint64_t last_count = 0;
     const auto t_end = std::chrono::steady_clock::now()
                      + std::chrono::milliseconds(kTareCheckMs);
     while (std::chrono::steady_clock::now() < t_end) {
         if (mailbox.read(s) && s.count != last_count) {
             last_count = s.count;
-            sum += chain.measuredNormalForce(q, Eigen::Vector3d(s.fx, s.fy, s.fz));
-            ++n;
+            window.push_back(toWrench(s));
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    if (n == 0) {
-        why = "the force stream stopped during the check";
-        return false;
-    }
-    mean_fn = sum / n;
-    if (!std::isfinite(mean_fn) || std::fabs(mean_fn) > kTareMaxN) {
-        why = "free-space force along the task normal is " + std::to_string(mean_fn)
-            + " N (limit " + std::to_string(kTareMaxN) + " N): re-tare at this pose,"
-              " tool clear of everything, cable slack";
+    if (window.empty()) {
+        why = "the force stream stopped during the tare";
         return false;
     }
     return true;
 }
 #endif
 
+// What the start check compared, kept for the printout and the meta file.
+struct StartCheck {
+    double bias_f_norm = 0.0;   // [N] |force part of the stored bias|
+    double weight_n    = 0.0;   // [N] mass * g
+    double diff_n      = 0.0;   // [N] bias_f_norm - weight_n
+};
+
+// Tares at q and checks the stored force bias against the tool weight. The
+// sensor was biased at the start pose with the tool on it, so the bias is
+// -G(q) and its magnitude must equal mass * g. The compensated reading is not
+// checked: it is zero by construction right after the tare.
+bool tareAndCheck(kl::GravityCompensator& gravity, const std::vector<kl::Wrench6>& window,
+                  const std::array<double, kl::kNumJoints>& q, StartCheck& c,
+                  std::string& why) {
+    if (!gravity.tareAt(window, q)) {
+        why = "the tare refused a non-finite sample or pose";
+        return false;
+    }
+    c.bias_f_norm = gravity.bias().head<3>().norm();
+    c.weight_n    = gravity.mass() * gravity.g();
+    c.diff_n      = c.bias_f_norm - c.weight_n;
+    if (std::fabs(c.diff_n) > kTareMaxN) {
+        why = "|bias force| " + std::to_string(c.bias_f_norm) + " N differs from mass*g "
+            + std::to_string(c.weight_n) + " N by " + std::to_string(c.diff_n)
+            + " N (limit " + std::to_string(kTareMaxN) + " N): re-bias at this pose,"
+              " tool clear of everything, cable slack; check --tool-mass";
+        return false;
+    }
+    return true;
+}
+
+// step1_loop_meta.txt: the payload and tare of this run, key = value.
+void writeMeta(const kl::GravityCompensator& gravity, const Eigen::Vector3d& cog,
+               const StartCheck& c) {
+    std::ofstream f("step1_loop_meta.txt");
+    if (!f) {
+        std::cerr << "Warning: failed to open step1_loop_meta.txt" << std::endl;
+        return;
+    }
+    char buf[256];
+    std::snprintf(buf, sizeof(buf), "mass_kg = %.17g\n", gravity.mass());
+    f << buf;
+    std::snprintf(buf, sizeof(buf), "cog_m = %.17g %.17g %.17g\n", cog.x(), cog.y(), cog.z());
+    f << buf;
+    std::snprintf(buf, sizeof(buf), "g_m_s2 = %.17g\n", gravity.g());
+    f << buf;
+    const kl::Wrench6& b = gravity.bias();
+    std::snprintf(buf, sizeof(buf), "bias_N_Nm = %.17g %.17g %.17g %.17g %.17g %.17g\n",
+                  b(0), b(1), b(2), b(3), b(4), b(5));
+    f << buf;
+    std::snprintf(buf, sizeof(buf), "mass_g_N = %.17g\n", c.weight_n);
+    f << buf;
+    std::snprintf(buf, sizeof(buf), "start_check_diff_N = %.17g\n", c.diff_n);
+    f << buf;
+}
+
+void printStartCheck(const StartCheck& c) {
+    std::cout << "Start check: |bias_F| = " << c.bias_f_norm << " N, mass*g = "
+              << c.weight_n << " N, difference = " << c.diff_n << " N (limit "
+              << kTareMaxN << " N)\n";
+}
+
 }  // namespace
 
 // =============================================================================
 int main(int argc, char** argv) {
-    RunMode mode{};
-    if (!parseMode(argc, argv, mode)) {
-        std::cerr << "usage: step1_loop [free|hold|wipe]" << std::endl;
+    RunMode  mode{};
+    ToolArgs tool;
+    if (!parseArgs(argc, argv, mode, tool)) {
+        std::cerr << "usage: step1_loop [free|hold|wipe]"
+                     " [--tool-mass <kg> --tool-cog <x> <y> <z>]" << std::endl;
         return 2;
+    }
+
+    // Hold and wipe remove the tool's weight from the force, so they need the
+    // payload. Free mode does not tare and passes no force to step().
+    std::optional<kl::GravityCompensator> gravity;
+    if (mode != RunMode::kFree) {
+        if (!tool.mass_kg || !tool.cog_m) {
+            std::cerr << "Refusing to start: " << modeName(mode) << " needs --tool-mass <kg>"
+                         " and --tool-cog <x> <y> <z> (m, tool frame, about ft_site)"
+                      << std::endl;
+            return 2;
+        }
+        try {
+            gravity.emplace(*tool.mass_kg, *tool.cog_m);
+        } catch (const std::invalid_argument& e) {
+            std::cerr << "Refusing to start: " << e.what() << std::endl;
+            return 2;
+        }
+        std::cout << "Tool payload: mass " << gravity->mass() << " kg, CoG ("
+                  << tool.cog_m->x() << ", " << tool.cog_m->y() << ", " << tool.cog_m->z()
+                  << ") m, g " << gravity->g() << " m/s^2\n";
     }
 
     // =========================================================================
@@ -520,31 +651,41 @@ int main(int argc, char** argv) {
         std::cerr << "Warning: ClearFaults: " << ex.what() << std::endl;
     }
 
+    // Used by both tare sites when the start is refused.
+    auto close_connection = [&]() {
+        session_tcp->CloseSession();
+        session_udp->CloseSession();
+        router_tcp->SetActivationStatus(false);
+        router_udp->SetActivationStatus(false);
+        transport_tcp->disconnect();
+        transport_udp->disconnect();
+    };
+
 #ifndef USE_KORTEX_MOCK
-    // Free-space force check, before the watchdog exists. Uses its own feedback
+    // Tare and start check, before the watchdog exists. Uses its own feedback
     // read, so the seeding sequence below is unchanged.
-    if (mode != RunMode::kFree) {
+    if (gravity) {
         const auto fb = base_cyclic->RefreshFeedback();
         std::array<double, kl::kNumJoints> q_check{};
         for (uint32_t i = 0; i < kl::kNumJoints; ++i) {
             q_check[i] = toSignedDeg(fb.actuators(static_cast<int>(i)).position()) / kRadToDeg;
         }
-        kl::ControlCycle check_chain(q_check, SafetyBounds{});
-        check_chain.setTaskFrame(surfaceFrame());
 
-        double mean_fn = 0.0;
+        std::vector<kl::Wrench6> window;
+        StartCheck check;
         std::string why;
-        if (!freeSpaceForceOk(force_mailbox, check_chain, q_check, mean_fn, why)) {
+        const bool ok = collectTareWindow(force_mailbox, window, why)
+                     && tareAndCheck(*gravity, window, q_check, check, why);
+        if (gravity->tared()) {
+            std::cout << "Tare: " << window.size() << " samples over " << kTareCheckMs << " ms\n";
+            printStartCheck(check);
+            writeMeta(*gravity, *tool.cog_m, check);
+        }
+        if (!ok) {
             std::cerr << "Refusing to start: " << why << std::endl;
-            session_tcp->CloseSession();
-            session_udp->CloseSession();
-            router_tcp->SetActivationStatus(false);
-            router_udp->SetActivationStatus(false);
-            transport_tcp->disconnect();
-            transport_udp->disconnect();
+            close_connection();
             return 1;
         }
-        std::cout << "Free-space force check: mean f_n = " << mean_fn << " N\n";
     }
 #endif
 
@@ -607,6 +748,44 @@ int main(int argc, char** argv) {
     std::array<double, kl::kNumJoints> q_true_rad{};
     std::cout << "Mock surface at z = " << mock_surface.surfaceZ() << " m, "
               << kMockSurfaceGapM * 1e3 << " mm below the start tip\n";
+
+    // The mock sensor is biased at the true start pose, as the sensor node does
+    // on hardware: it reads G(q_true) - G(q_start) on top of the contact force.
+    // The surface is frictionless and pushes at the tip, and reports no torque.
+    for (uint32_t i = 0; i < kl::kNumJoints; ++i) {
+        q_true_rad[i] = k_api::mock_control::true_position(i) / kRadToDeg;
+    }
+    auto rotationAt = [&](const std::array<double, kl::kNumJoints>& q) -> Eigen::Matrix3d {
+        return mock_kin.getRotation(mock_kin.computeFK(q));
+    };
+    const kl::Wrench6 g_at_bias = gravity ? gravity->gravityWrench(rotationAt(q_true_rad))
+                                          : kl::Wrench6::Zero();
+    auto mockReading = [&](const std::array<double, kl::kNumJoints>& q_true) -> kl::Wrench6 {
+        kl::Wrench6 w = kl::Wrench6::Zero();
+        w.head<3>() = mock_surface.forceTool(q_true);
+        if (gravity) w -= g_at_bias - gravity->gravityWrench(rotationAt(q_true));
+        return w;
+    };
+
+    // Tare and start check, as on hardware: a kTareCheckMs window at one
+    // sample per loop period, the arm still at the start pose.
+    if (gravity) {
+        const auto n_window = static_cast<size_t>(kTareCheckMs * 1000.0 / kLoopPeriodUs);
+        const std::vector<kl::Wrench6> window(n_window, mockReading(q_true_rad));
+        StartCheck check;
+        std::string why;
+        const bool ok = tareAndCheck(*gravity, window, q0_rad, check, why);
+        if (gravity->tared()) {
+            std::cout << "Tare: " << window.size() << " samples over " << kTareCheckMs << " ms\n";
+            printStartCheck(check);
+            writeMeta(*gravity, *tool.cog_m, check);
+        }
+        if (!ok) {
+            std::cerr << "Refusing to start: " << why << std::endl;
+            close_connection();
+            return 1;
+        }
+    }
 #endif
 
     std::vector<Sample> samples;
@@ -692,11 +871,14 @@ int main(int argc, char** argv) {
             for (uint32_t i = 0; i < kl::kNumJoints; ++i) {
                 q_true_rad[i] = k_api::mock_control::true_position(i) / kRadToDeg;
             }
-            const Eigen::Vector3d f_mock = mock_surface.forceTool(q_true_rad);
+            const kl::Wrench6 w_mock = mockReading(q_true_rad);
             const int64_t t_read_ns = steadyNowNs();
-            force.fx = f_mock.x();
-            force.fy = f_mock.y();
-            force.fz = f_mock.z();
+            force.fx = w_mock(0);
+            force.fy = w_mock(1);
+            force.fz = w_mock(2);
+            force.tx = w_mock(3);
+            force.ty = w_mock(4);
+            force.tz = w_mock(5);
             force.t_rx_ns = t_read_ns;
             ++force.count;
             force_valid = true;
@@ -721,24 +903,31 @@ int main(int argc, char** argv) {
             if (force_valid && !f_used) ++force_stale_cycles;
             s.f_used = f_used ? 1u : 0u;
 
-            // ---- 4c. The chain. Radians in, radians out. ----
-            // The force goes in raw, in tool axes, exactly as logged above.
-            const Eigen::Vector3d f_tool = f_used
-                ? Eigen::Vector3d(s.f_meas_x, s.f_meas_y, s.f_meas_z)
-                : Eigen::Vector3d::Constant(kNaN);
+            // ---- 4c. Gravity and bias removed, at the measured pose ----
+            // Free mode has no compensator, and a refusal leaves `corrected`
+            // NaN: either way step() receives NaN, as for a missing sample.
+            kl::Wrench6 corrected = kl::Wrench6::Constant(kNaN);
+            if (f_used && gravity) {
+                gravity->compensateAt(toWrench(force), q_meas_rad, corrected);
+            }
+            for (int k = 0; k < 6; ++k) s.f_corr[k] = corrected(k);
+
+            // ---- 4d. The chain. Radians in, radians out. ----
+            // The corrected force goes in, in tool axes, raw sign.
+            const Eigen::Vector3d f_tool = corrected.head<3>();
             const kl::CycleResult r =
                 cycle_chain.step(q_meas_rad, action, f_tool, kDtS);
             s.f_n        = r.f_n;
             s.in_contact = r.in_contact ? 1u : 0u;
             s.vz         = r.vz;
 
-            // ---- 4d. Overload: unload for the rest of the run ----
+            // ---- 4e. Overload: unload for the rest of the run ----
             if (!overloaded && std::isfinite(r.f_n) && kl::overloadTripped(r.f_n)) {
                 overloaded = true;
                 overload_cycle = cycle;
             }
 
-            // ---- 4e. First contact starts the task clock (hold / wipe) ----
+            // ---- 4f. First contact starts the task clock (hold / wipe) ----
             if (r.in_contact) surface_task.onContact(static_cast<double>(cycle) * kDtS);
 
             // ---- 5. HOLD branch — a per-cycle branch, never a latching state.
@@ -949,6 +1138,7 @@ int main(int argc, char** argv) {
         header += ",f_meas_x,f_meas_y,f_meas_z,f_age_us,f_count,f_fresh";
         header += ",f_n,in_contact,vz";
         header += ",f_used";
+        header += ",f_corr_x,f_corr_y,f_corr_z,t_corr_x,t_corr_y,t_corr_z";
 
         kl::CsvLogger log("step1_loop.csv", header);
         log.reserve(samples.size());
@@ -975,6 +1165,8 @@ int main(int argc, char** argv) {
                 ",%.6f,%u,%.6f,%u",
                 s.f_n, static_cast<unsigned>(s.in_contact), s.vz,
                 static_cast<unsigned>(s.f_used));
+            for (int k = 0; k < 6; ++k)
+                n += std::snprintf(buf + n, sizeof(buf) - static_cast<size_t>(n), ",%.6f", s.f_corr[k]);
             log.add(std::string(buf));
         }
     }

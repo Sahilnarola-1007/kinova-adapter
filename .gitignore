@@ -13,3 +13,8 @@ CLAUDE.md
 BLOCK_B_TASKS.md
 PROJECT_CONTEXT.md
 /internal_docs/
+
+# all colcon trees (mock, hw, tsan, ...)
+/build*/
+/install*/
+/log*/

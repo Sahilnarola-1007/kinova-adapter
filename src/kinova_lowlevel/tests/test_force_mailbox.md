@@ -78,9 +78,12 @@ colcon test-result --verbose
 ```
 
 ThreadSanitizer, in its own tree. Only this one test target gets TSan, so the
-rest of the package is unaffected:
+rest of the package is unaffected. The TSan tree holds only this package, so
+source the mock tree's `install/setup.bash` first: it supplies
+kinova_kinematics and kinova_wrapper.
 
 ```
+source install/setup.bash
 colcon build --packages-select kinova_lowlevel \
   --build-base build_tsan --install-base install_tsan \
   --cmake-args -DENABLE_TSAN=ON
@@ -91,9 +94,19 @@ colcon test --packages-select kinova_lowlevel \
 colcon test-result --test-result-base build_tsan --verbose
 ```
 
-**Pass:** 5 tests pass, and the output contains no line starting with
+**Pass:** 7 tests pass, and the output contains no line starting with
 `WARNING: ThreadSanitizer`. When TSan finds a race it also makes the test
 exit with a failure code, so `colcon test` reports it as failed.
+
+**Startup abort is not a race.** On kernels with high address-space
+randomisation, the TSan binary can stop before any test runs with
+`FATAL: ThreadSanitizer: unexpected memory mapping` (exit code 66). That is
+TSan failing to set up its memory layout, not a finding. Run the binary with
+randomisation turned off for that process:
+
+```
+setarch -R build_tsan/kinova_lowlevel/test_force_mailbox
+```
 
 ## Limits
 
