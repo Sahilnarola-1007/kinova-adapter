@@ -5,8 +5,8 @@ the same task frame, action source, policy-rate holder, tangential gate, overloa
 HOLD rule, with the same shared constants. Only the transport differs: SimArm stands in for
 Kortex, so there are no degrees on the way in or out, no clock and no sleeping.
 
-Per cycle: feedback from the previous command -> wrap -> tare -> action -> step() -> next
-command. The command computed in cycle k reaches the servos in cycle k+1, as it does on the
+Per cycle: feedback from the previous command -> wrap -> gravity compensation -> action ->
+step() -> next command. The command computed in cycle k reaches the servos in cycle k+1, as it does on the
 arm, where it goes out on the next Refresh.
 
 Units: radians, metres, newtons, seconds. Joint columns are radians; max_gap_deg is degrees,
@@ -203,9 +203,16 @@ def main():
     arm.settle()
 
     # Tare in free space, at the block's nominal position: the sagged tip still clears it.
+    # The compensator takes its rotation from computeFK of the measured joints, the same
+    # rotation step() projects the force with, never from MuJoCo's own body pose.
     if bar_block_contacts(arm) != 0:
         sys.exit('ABORT: the tool touches the block during the free-space tare')
-    _, tare = arm.read()
+    tool_mass, tool_cog, g = arm.tool_gravity_params()
+    gravity = kp.GravityCompensator(tool_mass, tool_cog, g)
+    q_raw, f_raw, t_raw = arm.read_wrench()
+    bias = gravity.tareAt([np.concatenate([f_raw, t_raw])], [wrap_pi(q) for q in q_raw])
+    if bias is None:
+        sys.exit('ABORT: the gravity tare was refused (non-finite wrench or joint angle)')
 
     cycle = kp.ControlCycle(q_seed, kp.SafetyBounds(), kp.kDefaultLambda, kp.kDefaultToolOffsetZ)
     cycle.setTaskFrame(R_BASE_TASK)
@@ -232,8 +239,10 @@ def main():
     print(f'Profile:    settle_s {profile.settle_s:g} s, wipe_periods {profile.wipe_periods}, '
           f'wipe_period_s {profile.wipe_period_s:g} s, hold_after_s {profile.hold_after_s:g} s')
     print(f'Task frame (columns = task x, y, z in base axes):\n{R_BASE_TASK}')
-    print(f'Tare f_tool [N, TOOL frame]: [{tare[0]: .5f} {tare[1]: .5f} {tare[2]: .5f}]'
-          f'  |f| = {np.linalg.norm(tare):.5f}')
+    print(f'Tool gravity: mass {tool_mass:g} kg, CoG [{tool_cog[0]:g} {tool_cog[1]:g} '
+          f'{tool_cog[2]:g}] m from ft_site, g {g:g} m/s^2')
+    print(f'Tare bias [N, TOOL frame]: force [{bias[0]: .5f} {bias[1]: .5f} {bias[2]: .5f}]'
+          f'  torque [{bias[3]: .6f} {bias[4]: .6f} {bias[5]: .6f}] N.m')
     print(f'Log:        {csv_path}\n')
 
     # ── Loop ─────────────────────────────────────────────────────────────────
@@ -257,9 +266,12 @@ def main():
             t = k * dt
 
             n_contacts, contact_normal, penetration = arm.contact_summary()
-            q_raw, f_raw = arm.step(q_send)
+            q_raw, f_raw, t_raw = arm.step_wrench(q_send)
             q_meas = [wrap_pi(q) for q in q_raw]
-            f_tool = f_raw - tare
+            # A refusal becomes NaN, which step() treats as no force and the abort check
+            # below catches.
+            corrected = gravity.compensateAt(np.concatenate([f_raw, t_raw]), q_meas)
+            f_tool = corrected[:3] if corrected is not None else np.full(3, math.nan)
 
             # Action, held across the policy period; tangential motion only while touching
             # (last cycle's contact state, the newest known); no force once overloaded.

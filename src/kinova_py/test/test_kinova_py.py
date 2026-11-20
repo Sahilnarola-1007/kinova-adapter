@@ -84,6 +84,30 @@ def test_surface_source_wipes_and_unloads_after_first_contact():
     assert src.at(src.unloadStart()).f_des == 0.0
 
 
+def test_gravity_compensator_refusals_cross_as_none_and_value_error():
+    gc = kp.GravityCompensator(0.1, [0.0, 0.0, 0.0445], 9.81)
+    assert (gc.mass(), gc.g(), gc.tared()) == (0.1, 9.81, False)
+
+    raw = [0.0, 0.0, 0.981, 0.0, 0.0, 0.0]
+    assert gc.compensateAt(raw, TOOL_DOWN_RAD) is None      # before any tare
+    assert gc.tare([], [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]]) is None
+    assert gc.tareAt([[float('nan')] * 6], TOOL_DOWN_RAD) is None
+    assert not gc.tared()
+
+    bias = gc.tareAt([raw], TOOL_DOWN_RAD)
+    assert bias.shape == (6,)
+    out = gc.compensateAt(raw, TOOL_DOWN_RAD)
+    assert out.shape == (6,)
+    assert max(abs(v) for v in out) < 1e-12
+
+    for bad in [(-0.1, [0.0, 0.0, 0.0], 9.81), (0.1, [0.0, 0.0, 0.0], 0.0)]:
+        try:
+            kp.GravityCompensator(*bad)
+        except ValueError:
+            continue
+        raise AssertionError(f'GravityCompensator{bad} did not raise ValueError')
+
+
 def make_holder(period_cycles):
     # The source is local, so only the holder's keep_alive can keep it alive.
     src = kp.SurfaceTaskSource(kp.SurfaceTaskProfile(), True)

@@ -145,6 +145,27 @@ class SimArm:
         w = sensorToTool(f_raw, t_raw)
         return q_rad, np.array(w.force), np.array(w.torque)
 
+    def tool_gravity_params(self):
+        """(mass [kg], CoG [m], g [m/s^2]) of body `tool`, as a GravityCompensator takes them.
+
+        The CoG is measured from ft_site's origin, in body `tool`'s axes, which are the
+        computeFK TOOL axes. The mass is the body's own; raises if `tool` carries child bodies,
+        since the sensor would then also read their weight. g is the magnitude of the model's
+        gravity, which must point along world -z.
+        """
+        tool = self.model.body('tool')
+        site = self.model.site('ft_site')
+        if int(site.bodyid[0]) != tool.id:
+            raise RuntimeError("SimArm: ft_site is not owned by body 'tool'")
+        mass = float(tool.mass[0])
+        if float(self.model.body_subtreemass[tool.id]) != mass:
+            raise RuntimeError("SimArm: body 'tool' has child bodies; their weight is not modelled")
+        gx, gy, gz = self.model.opt.gravity
+        if gx != 0.0 or gy != 0.0 or not gz < 0.0:
+            raise RuntimeError(f'SimArm: gravity {self.model.opt.gravity} is not along world -z')
+        cog = np.array(tool.ipos) - np.array(site.pos)
+        return mass, cog, float(-gz)
+
     def qvel_norm(self):
         """||qvel||_2 over the arm's joints [rad/s]: the quantity the settle gate checks."""
         return float(np.linalg.norm(self.data.qvel[self._dof_adr]))

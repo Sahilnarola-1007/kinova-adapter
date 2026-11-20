@@ -50,12 +50,15 @@ torque component depends on it.
    general pose, `tareAt`/`compensateAt` with q must give bit-for-bit the same
    bias and output as `tare`/`compensate` with the rotation of `computeFK(q)`.
 9. **Constructor refusals.** Negative, NaN or infinite mass; NaN or infinite
-   CoG; NaN or infinite g: each throws `std::invalid_argument`.
-10. **Zero mass.** Allowed: the weight is zero and only the bias is removed.
-11. **Compensate before tare.** Refused, with the output left as it was.
-12. **Bad tare.** No samples, a NaN sample, a non-finite rotation or a
+   CoG; NaN, infinite, zero or negative g: each throws `std::invalid_argument`.
+   A g of zero or below would turn the weight off or upward.
+10. **Accessors.** `mass()` and `g()` return what the constructor was given;
+    g is 9.81 m/s² when left out.
+11. **Zero mass.** Allowed: the weight is zero and only the bias is removed.
+12. **Compensate before tare.** Refused, with the output left as it was.
+13. **Bad tare.** No samples, a NaN sample, a non-finite rotation or a
     non-finite joint angle: refused, and the bias from the last good tare stays.
-13. **Bad compensate.** NaN raw wrench, non-finite rotation or non-finite joint
+14. **Bad compensate.** NaN raw wrench, non-finite rotation or non-finite joint
     angle: refused, with the output left as it was.
 
 ## If it fails
@@ -64,4 +67,4 @@ torque component depends on it.
 - Case 5: the torque is no longer c × F, or its reference point moved.
 - Cases 6–7: the bias is no longer mean − model, or is applied with the wrong sign.
 - Case 8: the joint-angle path uses a different rotation than `computeFK`.
-- Cases 9–13: a finite check or the tared flag was removed.
+- Cases 9–14: a parameter check, an accessor or the tared flag changed.

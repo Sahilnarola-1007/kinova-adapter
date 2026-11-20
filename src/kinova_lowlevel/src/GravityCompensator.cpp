@@ -15,8 +15,10 @@ GravityCompensator::GravityCompensator(double mass_kg, const Eigen::Vector3d& co
     if (!cog_tool_m.allFinite()) {
         throw std::invalid_argument("GravityCompensator: CoG must be finite");
     }
-    if (!std::isfinite(g)) {
-        throw std::invalid_argument("GravityCompensator: g must be finite");
+    // g <= 0 would turn the weight upward, or off, and every compensated reading
+    // with it.
+    if (!std::isfinite(g) || g <= 0.0) {
+        throw std::invalid_argument("GravityCompensator: g must be finite and > 0");
     }
 }
 

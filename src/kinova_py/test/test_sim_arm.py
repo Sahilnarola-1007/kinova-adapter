@@ -268,6 +268,77 @@ def test_torque_stays_finite_through_a_reset():
     assert np.all(np.isfinite(held))
 
 
+# Gravity compensation in free space: one tare at the hold pose, then other orientations,
+# each reached by seed() and held until still. Joint offsets [deg] from the hold pose; the
+# tilt in each name is the angle between tool +z and world -z, measured.
+GRAVITY_POSES = [
+    ('tool down, the tare pose', {}),
+    ('tool down, spun 90 deg about tool z', {6: 90.0}),
+    ('tool horizontal, 93 deg', {5: 90.0}),
+    ('oblique, 48 deg, spun 90 deg', {5: 45.0, 6: 90.0}),
+    ('oblique, 49 deg, sideways', {4: 60.0}),
+    ('oblique, 71 deg, sideways', {4: -90.0}),
+    ('tool pointing up, 123 deg', {3: 30.0, 5: 90.0}),
+]
+GRAVITY_F_GATE_N = 0.02
+GRAVITY_TAU_GATE_NM = 0.002
+STILL_STEPS = 200          # 200 ms: every step must stay below SETTLED_QVEL before the reading
+HORIZONTAL_MAX_SIN = math.sin(math.radians(5.0))
+
+
+def tool_contacts(arm):
+    """Contacts touching body `tool` or `ft_sensor`. The vendored arm keeps a base/shoulder
+    contact at every pose, which is proximal to the sensor and so is not counted."""
+    ids = {arm.model.body('tool').id, arm.model.body('ft_sensor').id}
+    return sum(1 for i in range(arm.data.ncon)
+               if {int(arm.model.geom_bodyid[g]) for g in arm.data.contact[i].geom} & ids)
+
+
+def test_gravity_compensation_holds_zero_in_free_space_at_every_orientation():
+    arm = SimArm(SCENE)
+    arm.reset(TOOL_DOWN_RAD)
+    mass, cog, g = arm.tool_gravity_params()
+    gravity = kp.GravityCompensator(mass, cog, g)
+    q0, f0, t0 = arm.read_wrench()
+    assert tool_contacts(arm) == 0
+    assert gravity.tareAt([np.concatenate([f0, t0])], [wrap_pi(q) for q in q0]) is not None
+
+    print(f'\nmass {mass:g} kg, CoG {cog} m from ft_site, g {g:g} m/s^2')
+    print(f'{"pose":38s} {"tilt":>6s} {"|F| [N]":>10s} {"|tau| [N.m]":>12s} '
+          f'{"|F| one-off tare":>17s} {"max qvel":>9s}')
+    saw_horizontal = False
+    for name, offsets_deg in GRAVITY_POSES:
+        q_target = list(TOOL_DOWN_RAD)
+        for j, d in offsets_deg.items():
+            q_target[j] += math.radians(d)
+        arm.seed(q_target)
+        arm.settle()
+        worst_qvel = 0.0
+        for _ in range(STILL_STEPS):
+            arm.step_wrench(q_target)
+            worst_qvel = max(worst_qvel, arm.qvel_norm())
+            assert arm.qvel_norm() < SETTLED_QVEL
+        assert tool_contacts(arm) == 0
+
+        q, f, t = arm.read_wrench()
+        out = gravity.compensateAt(np.concatenate([f, t]), [wrap_pi(a) for a in q])
+        assert out is not None
+        f_mag = float(np.linalg.norm(out[:3]))
+        tau_mag = float(np.linalg.norm(out[3:]))
+
+        # Orientation for the printout and the horizontal check only; the compensation
+        # above used computeFK of q.
+        z_tool = tool_rotation(arm)[:, 2]
+        tilt_deg = math.degrees(math.acos(-z_tool[2]))
+        saw_horizontal = saw_horizontal or abs(z_tool[2]) < HORIZONTAL_MAX_SIN
+        print(f'{name:38s} {tilt_deg:6.1f} {f_mag:10.2e} {tau_mag:12.2e} '
+              f'{np.linalg.norm(f - f0):17.4f} {worst_qvel:9.1e}')
+
+        assert f_mag < GRAVITY_F_GATE_N, name
+        assert tau_mag < GRAVITY_TAU_GATE_NM, name
+    assert saw_horizontal
+
+
 def test_contact_solref_rejects_non_positive_values():
     arm = SimArm(SCENE)
     with pytest.raises(ValueError):

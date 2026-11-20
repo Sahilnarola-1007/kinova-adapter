@@ -58,8 +58,8 @@ public:
      * @param mass_kg     tool mass distal to the sensor's measuring plane [kg], >= 0
      * @param cog_tool_m  tool centre of gravity [m], TOOL frame, measured from the
      *                    sensor's tool-side face
-     * @param g           gravitational acceleration [m/s^2]
-     * @throws std::invalid_argument on mass < 0 or any non-finite value
+     * @param g           gravitational acceleration [m/s^2], > 0
+     * @throws std::invalid_argument on mass < 0, g <= 0, or any non-finite value
      */
     GravityCompensator(double mass_kg, const Eigen::Vector3d& cog_tool_m,
                        double g = 9.81);
@@ -88,6 +88,7 @@ public:
     const Wrench6& bias() const { return bias_; }
     bool tared() const { return tared_; }
     double mass() const { return m_; }    ///< [kg]
+    double g() const { return g_; }       ///< [m/s^2]
 
 private:
     Eigen::Matrix3d rotationAt(const std::array<double, kNumJoints>& q_meas) const;

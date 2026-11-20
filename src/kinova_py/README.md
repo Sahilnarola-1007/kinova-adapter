@@ -16,6 +16,7 @@ object code runs whether the caller is the arm's loop or a Python simulation.
 | `ControlCycle.setReflexGains(kp, ki)` | `kinova_lowlevel::ControlCycle::setReflexGains` | kp [m/s per N], ki [m/s per N.s]; rebuilds the reflex, so its integral restarts at zero |
 | `kDtS`, `kLoopPeriodUs`, `kPolicyPeriodCycles`, `kGapAbortDeg`, `kHoldAbortCycles`, `kForceOverloadN`, `gateTangentialChannels`, `overloadTripped` | `kinova_lowlevel/LoopConstants.hpp` | as in the header |
 | `ToolWrench`, `sensorToTool` | `kinova_sim/SensorToTool.hpp` | site axes in, TOOL frame out |
+| `GravityCompensator` | `kinova_lowlevel::GravityCompensator` | wrenches (6,) [N, N.m] TOOL frame; R (3, 3); q [rad]; `tare`/`tareAt` return the bias, `compensate`/`compensateAt` the corrected wrench, both None when refused; bad constructor parameters raise ValueError; `g` has no default |
 | `kDefaultLambda`, `kDefaultToolOffsetZ` | `kinova_lowlevel/ControlCycle.hpp` | ControlCycle's defaults; tool offset [m] |
 | `ActionSource` | `kinova_lowlevel::ActionSource` | `at(t)`, t [s]; base class only, no constructor |
 | `SurfaceTaskProfile` | `kinova_lowlevel::SurfaceTaskProfile` | all fields read/write; N, s, m |
@@ -46,6 +47,7 @@ presents the arm in radians and newtons:
 | `read()` | `(q_rad, f_tool)` without stepping |
 | `step_wrench(q_send_rad)` | as `step()`, returning the pre-step `(q_rad, f_tool, t_tool)` |
 | `read_wrench()` | `(q_rad, f_tool, t_tool)` without stepping; `t_tool` [N·m] about `ft_site`'s origin, the housing's tool-side face [SPEC — MAE support] torque is reported about the sensor's tool-side face, which is ft_site. |
+| `tool_gravity_params()` | `(mass [kg], CoG [m], g [m/s²])` of body `tool` for a `GravityCompensator`: CoG from `ft_site`'s origin in the TOOL frame; raises if `tool` has child bodies or gravity is not along world −z |
 | `contact_summary()` | `handle_bar` / `block_top` contacts: `(count, summed normal force [N], deepest penetration [m], positive = overlap)`, same instant as the next `step()`'s reading |
 | `contact_solref()` | `(stiffness, damping)` of the `bar_block` pair, positive, solref's direct form |
 | `set_contact_solref(stiffness, damping)` | write the pair's solref as `(-stiffness, -damping)`; solver coefficients, not N/m |

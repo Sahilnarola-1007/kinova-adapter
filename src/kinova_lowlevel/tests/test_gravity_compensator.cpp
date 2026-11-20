@@ -211,6 +211,18 @@ TEST(Refusals, ConstructorRejectsBadParameters)
                  std::invalid_argument);
     EXPECT_THROW(kl::GravityCompensator(kMass, kCog, kNaN), std::invalid_argument);
     EXPECT_THROW(kl::GravityCompensator(kMass, kCog, kInf), std::invalid_argument);
+    EXPECT_THROW(kl::GravityCompensator(kMass, kCog, 0.0), std::invalid_argument);
+    EXPECT_THROW(kl::GravityCompensator(kMass, kCog, -kG), std::invalid_argument);
+}
+
+TEST(Refusals, AccessorsReportTheConstructorParameters)
+{
+    const kl::GravityCompensator by_default(kMass, kCog);
+    EXPECT_EQ(by_default.mass(), kMass);
+    EXPECT_EQ(by_default.g(), 9.81);
+
+    const kl::GravityCompensator explicit_g(kMass, kCog, 9.80665);
+    EXPECT_EQ(explicit_g.g(), 9.80665);
 }
 
 TEST(Refusals, ZeroMassIsAllowedAndOnlyRemovesTheBias)

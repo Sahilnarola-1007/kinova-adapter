@@ -22,6 +22,7 @@
 
 #include "kinova_kinematics/SafetyFilter.hpp"
 #include "kinova_lowlevel/ControlCycle.hpp"
+#include "kinova_lowlevel/GravityCompensator.hpp"
 #include "kinova_lowlevel/LoopConstants.hpp"
 #include "kinova_lowlevel/SurfaceTaskSource.hpp"
 #include "kinova_sim/SensorToTool.hpp"
@@ -137,6 +138,60 @@ PYBIND11_MODULE(_kinova_py, m)
 
     m.attr("kDefaultLambda")      = kl::kDefaultLambda;
     m.attr("kDefaultToolOffsetZ") = kl::kDefaultToolOffsetZ;
+
+    // ── GravityCompensator ───────────────────────────────────────────────────
+    // The C++ calls report a refusal as false and leave their output untouched;
+    // here a refusal is None, so a caller cannot read a stale wrench as a fresh
+    // one. A bad constructor parameter raises ValueError (std::invalid_argument).
+    // g has no default here, as with ControlCycle: the caller states it.
+    py::class_<kl::GravityCompensator>(m, "GravityCompensator",
+                                       "Removes the tool's weight and the tare bias from the raw wrench, TOOL frame.")
+        .def(py::init<double, const Eigen::Vector3d&, double>(),
+             py::arg("mass_kg"), py::arg("cog_tool_m"), py::arg("g"),
+             "mass_kg [kg] >= 0 distal to the sensor; cog_tool_m [m] TOOL frame, from the sensor's "
+             "tool-side face; g [m/s^2] > 0. Raises ValueError otherwise.")
+        .def("gravityWrench", &kl::GravityCompensator::gravityWrench, py::arg("R_base_tool"),
+             "[F; tau] (6,) [N, N.m] of the tool's weight, TOOL frame, at R_base_tool (3, 3).")
+        .def("tare",
+             [](kl::GravityCompensator& gc, const std::vector<kl::Wrench6>& raw,
+                const Eigen::Matrix3d& R_base_tool) -> py::object {
+                 if (!gc.tare(raw, R_base_tool)) return py::none();
+                 return py::cast(gc.bias());
+             },
+             py::arg("raw"), py::arg("R_base_tool"),
+             "Store bias = mean(raw) - gravityWrench(R); raw is a list of (6,) wrenches, TOOL frame. "
+             "Returns the bias (6,), or None if refused (empty or non-finite input).")
+        .def("tareAt",
+             [](kl::GravityCompensator& gc, const std::vector<kl::Wrench6>& raw,
+                const std::array<double, kl::kNumJoints>& q_meas) -> py::object {
+                 if (!gc.tareAt(raw, q_meas)) return py::none();
+                 return py::cast(gc.bias());
+             },
+             py::arg("raw"), py::arg("q_meas"),
+             "tare() at the rotation computeFK(q_meas) reports; q_meas [rad], 7 entries.")
+        .def("compensate",
+             [](const kl::GravityCompensator& gc, const kl::Wrench6& raw,
+                const Eigen::Matrix3d& R_base_tool) -> py::object {
+                 kl::Wrench6 out;
+                 if (!gc.compensate(raw, R_base_tool, out)) return py::none();
+                 return py::cast(out);
+             },
+             py::arg("raw"), py::arg("R_base_tool"),
+             "raw - gravityWrench(R) - bias, (6,) TOOL frame; None before a tare or on non-finite input.")
+        .def("compensateAt",
+             [](const kl::GravityCompensator& gc, const kl::Wrench6& raw,
+                const std::array<double, kl::kNumJoints>& q_meas) -> py::object {
+                 kl::Wrench6 out;
+                 if (!gc.compensateAt(raw, q_meas, out)) return py::none();
+                 return py::cast(out);
+             },
+             py::arg("raw"), py::arg("q_meas"),
+             "compensate() at the rotation computeFK(q_meas) reports; q_meas [rad], 7 entries.")
+        .def("bias", &kl::GravityCompensator::bias,
+             "[F; tau] (6,) stored by the last successful tare, TOOL frame; zeros before.")
+        .def("tared", &kl::GravityCompensator::tared, "True after a successful tare.")
+        .def("mass", &kl::GravityCompensator::mass, "[kg]")
+        .def("g", &kl::GravityCompensator::g, "[m/s^2]");
 
     // ── Action sources ───────────────────────────────────────────────────────
     // ActionSource is bound without a constructor: it exists so ActionHolder
