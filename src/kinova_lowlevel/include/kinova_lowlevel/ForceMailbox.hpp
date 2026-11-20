@@ -21,7 +21,8 @@
  * Exactly ONE writer thread is supported. Two writers would corrupt `seq_`.
  *
  * Values are stored as received: no sign flip, tare, or frame change happens
- * here.
+ * here. Force and torque come from the same message and share one timestamp,
+ * so a complete read never pairs a force with another sample's torque.
  */
 
 #include <atomic>
@@ -29,11 +30,14 @@
 
 namespace kinova_lowlevel {
 
-/// One complete force sample, as copied out of the mailbox.
+/// One complete wrench sample, as copied out of the mailbox.
 struct ForceSample {
     double   fx = 0.0;        ///< [N] as published on /wrench_raw
     double   fy = 0.0;        ///< [N]
     double   fz = 0.0;        ///< [N]
+    double   tx = 0.0;        ///< [N*m] as published on /wrench_raw
+    double   ty = 0.0;        ///< [N*m]
+    double   tz = 0.0;        ///< [N*m]
     int64_t  t_rx_ns = 0;     ///< [ns] host receive time, std::chrono::steady_clock
     uint64_t count = 0;       ///< number of writes so far; 0 means none yet
 };
@@ -48,12 +52,16 @@ public:
                   "atomic<uint64_t> must be lock-free on the 1 kHz path");
 
     /// Writer side. Call from the single writer thread only. Never blocks.
-    void write(double fx, double fy, double fz, int64_t t_rx_ns) noexcept {
+    void write(double fx, double fy, double fz, double tx, double ty, double tz,
+               int64_t t_rx_ns) noexcept {
         const uint64_t s = seq_.load(std::memory_order_relaxed);
         seq_.store(s + 1, std::memory_order_relaxed);          // odd: writing
         fx_.store(fx, std::memory_order_release);
         fy_.store(fy, std::memory_order_release);
         fz_.store(fz, std::memory_order_release);
+        tx_.store(tx, std::memory_order_release);
+        ty_.store(ty, std::memory_order_release);
+        tz_.store(tz, std::memory_order_release);
         t_rx_ns_.store(t_rx_ns, std::memory_order_release);
         seq_.store(s + 2, std::memory_order_release);          // even: done
     }
@@ -76,6 +84,9 @@ public:
             tmp.fx      = fx_.load(std::memory_order_acquire);
             tmp.fy      = fy_.load(std::memory_order_acquire);
             tmp.fz      = fz_.load(std::memory_order_acquire);
+            tmp.tx      = tx_.load(std::memory_order_acquire);
+            tmp.ty      = ty_.load(std::memory_order_acquire);
+            tmp.tz      = tz_.load(std::memory_order_acquire);
             tmp.t_rx_ns = t_rx_ns_.load(std::memory_order_acquire);
 
             const uint64_t s2 = seq_.load(std::memory_order_relaxed);
@@ -95,6 +106,9 @@ private:
     std::atomic<double>   fx_{0.0};
     std::atomic<double>   fy_{0.0};
     std::atomic<double>   fz_{0.0};
+    std::atomic<double>   tx_{0.0};
+    std::atomic<double>   ty_{0.0};
+    std::atomic<double>   tz_{0.0};
     std::atomic<int64_t>  t_rx_ns_{0};
 };
 

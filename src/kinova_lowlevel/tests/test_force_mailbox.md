@@ -2,15 +2,16 @@
 
 ## Goal
 
-Prove that `ForceMailbox` hands the newest force sample from the ROS helper
-thread to the 1 kHz loop **without ever mixing two samples**, and without
-the loop ever waiting.
+Prove that `ForceMailbox` hands the newest wrench sample (force and torque)
+from the ROS helper thread to the 1 kHz loop **without ever mixing two
+samples**, and without the loop ever waiting.
 
 ## Why
 
 The two threads run at the same time. If the loop reads while the helper is
 halfway through writing, a broken mailbox would give a force vector that
-never existed, for example Fx and Fy from sample k and Fz from sample k+1.
+never existed, for example Fx and Fy from sample k and Fz from sample k+1, or
+the force from one sample and the torque from the next.
 This kind of bug is rare and random. It might happen once every few minutes,
 or never during a short test, so an ordinary "write once, read once" test
 cannot catch it.
@@ -19,16 +20,17 @@ cannot catch it.
 
 1. **The simple cases first.**
    - An empty mailbox must refuse to give a value.
-   - After one write, the read must return exactly what was written.
+   - After one write, the read must return exactly what was written, with six
+     different force and torque values, so a value in the wrong field shows.
    - After two writes, the read must return the newer one.
    - Reading twice with no new write must return the same write count, so the
      loop can tell "no new sample" apart from "new sample".
 2. **The stress test.** One thread writes over and over. Write number k puts
-   the value k into Fx, Fy, Fz and the timestamp, then the writer pauses for a
-   short, varying moment. At the same time a second thread reads as fast as it
-   can, until it has collected 200 000 clean reads (time limit: 10 s). Every
-   clean read must have all four values equal to each other **and** equal to
-   the write count. A mixed read would show something like (5, 5, 4), and the
+   the value k into Fx, Fy, Fz, Tx, Ty, Tz and the timestamp, then the writer
+   pauses for a short, varying moment. At the same time a second thread reads
+   as fast as it can, until it has collected 200 000 clean reads (time limit:
+   10 s). Every clean read must have all seven values equal to each other
+   **and** equal to the write count. A mixed read would show something like (5, 5, 4), and the
    test counts it as torn. The write count must also never go backwards.
 
    Why the pause: with no gap at all between writes, every read overlaps a

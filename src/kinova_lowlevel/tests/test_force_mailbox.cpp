@@ -39,13 +39,17 @@ TEST(ForceMailbox, ReadBeforeAnyWriteFails) {
     kl::ForceMailbox mb;
     kl::ForceSample out;
     out.fx = 42.0;
+    out.tz = 43.0;
     EXPECT_FALSE(mb.read(out));
     EXPECT_EQ(out.fx, 42.0);   // untouched on failure
+    EXPECT_EQ(out.tz, 43.0);
 }
 
 TEST(ForceMailbox, ReadReturnsLastWriteExactly) {
     kl::ForceMailbox mb;
-    mb.write(1.5, -2.25, -3.2, 123456789);
+    // Six distinct values, so a torque landing in a force field, or two torque
+    // fields swapped, shows up.
+    mb.write(1.5, -2.25, -3.2, 0.125, -0.0625, 0.03125, 123456789);
 
     kl::ForceSample out;
     ASSERT_TRUE(mb.read(out));
@@ -53,18 +57,22 @@ TEST(ForceMailbox, ReadReturnsLastWriteExactly) {
     EXPECT_EQ(out.fx, 1.5);
     EXPECT_EQ(out.fy, -2.25);
     EXPECT_EQ(out.fz, -3.2);
+    EXPECT_EQ(out.tx, 0.125);
+    EXPECT_EQ(out.ty, -0.0625);
+    EXPECT_EQ(out.tz, 0.03125);
     EXPECT_EQ(out.t_rx_ns, 123456789);
     EXPECT_EQ(out.count, 1u);
 }
 
 TEST(ForceMailbox, NewerWriteReplacesOlder) {
     kl::ForceMailbox mb;
-    mb.write(1.0, 1.0, 1.0, 1);
-    mb.write(2.0, 2.0, 2.0, 2);
+    mb.write(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1);
+    mb.write(2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2);
 
     kl::ForceSample out;
     ASSERT_TRUE(mb.read(out));
     EXPECT_EQ(out.fz, 2.0);
+    EXPECT_EQ(out.tz, 2.0);
     EXPECT_EQ(out.t_rx_ns, 2);
     EXPECT_EQ(out.count, 2u);
 }
@@ -73,7 +81,7 @@ TEST(ForceMailbox, NewerWriteReplacesOlder) {
 // which is how the loop tells "no new sample" apart from "new sample".
 TEST(ForceMailbox, RepeatedReadWithoutWriteRepeatsCount) {
     kl::ForceMailbox mb;
-    mb.write(0.5, 0.5, 0.5, 7);
+    mb.write(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 7);
 
     kl::ForceSample a, b;
     ASSERT_TRUE(mb.read(a));
@@ -82,8 +90,9 @@ TEST(ForceMailbox, RepeatedReadWithoutWriteRepeatsCount) {
     EXPECT_EQ(a.fz, b.fz);
 }
 
-// Write k puts the value k in every field and k as the timestamp. A torn read
-// mixes two writes, so its fields disagree with each other or with the count.
+// Write k puts the value k in all six force and torque fields and k as the
+// timestamp. A torn read mixes two writes, so its fields disagree with each
+// other or with the count.
 TEST(ForceMailbox, ConcurrentReadsAreNeverTorn) {
     kl::ForceMailbox mb;
     std::atomic<bool> reader_done{false};
@@ -95,7 +104,7 @@ TEST(ForceMailbox, ConcurrentReadsAreNeverTorn) {
         while (!reader_done.load()) {
             ++k;
             const double v = static_cast<double>(k);
-            mb.write(v, v, v, static_cast<int64_t>(k));
+            mb.write(v, v, v, v, v, v, static_cast<int64_t>(k));
             const uint32_t spins = static_cast<uint32_t>(k % kMaxSpin);
             for (uint32_t i = 0; i < spins; ++i) {
                 spin_sink.fetch_add(1, std::memory_order_relaxed);
@@ -114,6 +123,7 @@ TEST(ForceMailbox, ConcurrentReadsAreNeverTorn) {
         ++good_reads;
         const double k = static_cast<double>(out.count);
         if (out.fx != k || out.fy != k || out.fz != k ||
+            out.tx != k || out.ty != k || out.tz != k ||
             out.t_rx_ns != static_cast<int64_t>(out.count)) {
             ++torn_reads;
         }
@@ -133,6 +143,7 @@ TEST(ForceMailbox, ConcurrentReadsAreNeverTorn) {
     ASSERT_TRUE(mb.read(out));
     EXPECT_EQ(out.count, last_written.load());
     EXPECT_EQ(out.fz, static_cast<double>(last_written.load()));
+    EXPECT_EQ(out.tz, static_cast<double>(last_written.load()));
 
     // Informational: how often the reader overlapped a write and rejected it.
     RecordProperty("good_reads", static_cast<int>(good_reads));

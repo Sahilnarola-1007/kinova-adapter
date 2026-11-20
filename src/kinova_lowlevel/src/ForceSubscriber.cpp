@@ -46,6 +46,7 @@ void ForceSubscriber::onWrench(const geometry_msgs::msg::WrenchStamped& msg) {
         std::chrono::steady_clock::now().time_since_epoch()).count();
 
     mailbox_.write(msg.wrench.force.x, msg.wrench.force.y, msg.wrench.force.z,
+                   msg.wrench.torque.x, msg.wrench.torque.y, msg.wrench.torque.z,
                    t_rx_ns);
 }
 
