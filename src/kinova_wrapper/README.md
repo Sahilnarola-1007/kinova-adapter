@@ -34,7 +34,7 @@ This package is a **thin, safe transport layer to the arm**. It deliberately doe
 | Concern | Lives in |
 |---|---|
 | FK / IK / Jacobian / DH chain | `kinova_kinematics` |
-| Admittance control, force loops | `admittance_controller` |
+| Admittance control, force loops | `kinova_lowlevel` |
 | External MAE F/T sensor driver | separate sensor package (this package never reads the MAE sensor) |
 | ROS 2 lifecycle node, action servers | downstream nodes that link this library |
 | 1 kHz low-level cyclic servoing | not implemented here — see [Performance](#performance-and-limits) |
@@ -376,10 +376,8 @@ That is adequate for slow compliant motion such as surface following, and insuff
 
 ## Known issues
 
-**Open defects**
+**Open defects** (as of 2026-11-20)
 
-- `validateTrajectory()` — the empty-list guard has lost its condition, so the function returns `false` unconditionally. Every call to `executeTrajectory()` is currently rejected during validation, and the trajectory tests that expect success will fail. Fix: restore `if (waypoints.empty())` around the first early return.
-- `setCartesianVelocity()` clamps to `kMaxLinearVelocity = 0.2` m/s, while `test_velocity.cpp` asserts a clamp to 0.5 m/s. One of the two is wrong; decide which limit is intended and align both. The trailing comment on the constant still reads `0.5m/s`.
 - `stopMotion()` does not clear `velocity_active_`, despite its documentation saying it does. Only the watchdog clears the flag, so `isVelocityActive()` keeps reporting `true` after an explicit stop until the watchdog fires.
 - **Lock-ordering hazard (found by inspection, not observed at runtime):** `setCartesianVelocity()` holds `mutex_` and then takes `velocity_time_mutex_`, while the watchdog thread holds `velocity_time_mutex_` and then calls `stopMotion()`, which takes `mutex_`. Opposite acquisition order between two threads is a deadlock pattern; the watchdog should release `velocity_time_mutex_` before calling `stopMotion()`.
 
@@ -389,7 +387,7 @@ That is adequate for slow compliant motion such as surface following, and insuff
 - `closeGripper()`'s `force` argument and all gripper `speed` arguments are accepted and ignored.
 - `kMaxGripperForceN` is declared but unused.
 - Joint limits are hardcoded rather than read from firmware, so they will not follow a firmware or configuration change.
-- The mock models command/response shape, not timing or dynamics: it has no `BaseCyclicClient`, executes actions instantly, and reports zero pose and zero wrench. Mock tests validate wrapper *logic* — they cannot validate real motion.
+- The mock models command/response shape, not timing or dynamics: its `BaseCyclicClient` (a first-order servo model used by `kinova_lowlevel`'s tests) is not used by the wrapper itself, it executes actions instantly, and reports zero pose and zero wrench. Mock tests validate wrapper *logic* — they cannot validate real motion.
 - **`bad_function_call` printed once to stderr on connecting to the real arm.** It originates in a closed-source SDK internal thread. No functional impact — state publishes and all calls succeed. Not patchable from here.
 
 ---

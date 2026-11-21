@@ -8,28 +8,34 @@ namespace admittance {
 // ============================================================
 // ForceControllerPI — single-axis PI force regulator.
 //
-// SIGN CONVENTION (Z-axis, base frame):
-//   Hardware reality (wrench_corrected):
-//     Press UP (into surface / contact direction)  →  Fz NEGATIVE
-//     Pull DOWN (away from surface)                →  Fz POSITIVE
+// SIGN CONVENTION (task normal):
+//   The PI acts on f_n, the measured force projected on the TASK normal
+//   (ControlCycle::projectNormal). The force it is projected from is the
+//   gravity-compensated tool-frame force step1_loop passes to
+//   ControlCycle::step() (GravityCompensator output, raw sign):
+//     Pressing along the task normal  →  component along task +z NEGATIVE
 //
-//   The admittance node calls:
-//     vz = force_pi_->update(F_desired, -fz)
+//   ControlCycle::admittanceReflex (kinova_lowlevel) calls:
+//     vz = -force_pi_.update(f_n_des, f_n_meas, dt)
+//   with f_n_meas = −(R_base_toolᵀ·z_task)·f_tool from
+//   ControlCycle::projectNormal.
 //
-//   The negation flips the sign so the PI sees:
+//   That negation flips the sign so the PI sees:
 //     F_desired  > 0   : desired contact force magnitude (e.g. +5 N)
 //     F_measured > 0   : contact force after sign flip (-(-5) = +5)
 //     e = F_des - F_meas > 0  →  need MORE force
-//     v_unsat = -(kp·e + ki·∫e)  →  negative = move DOWN into surface
+//     v_unsat = -(kp·e + ki·∫e)  →  negative = press harder; the
+//     caller's negation turns it into task +z, the press direction
 //
 //   Anti-windup: conditional integration freezes the integral when
 //   the output is saturated AND the error would make it worse.
 //   This prevents the -10 N overshoot spike seen at wipe direction
 //   reversals with aggressive Ki.
 //
-// Validated gains (surface wiping demo, June 2026):
-//   Kp = 0.001, Ki = 0.01  →  steady-state tracking [-5.5, -4.5] N
-//   for F_desired = 5 N. Overshoot envelope: -7 N max, -3 N min.
+// Gains are set by the caller, not here. ControlCycle's default is the
+// initializer of its force_pi_ member; ControlCycle::setReflexGains()
+// replaces it. step1_loop uses the default and has no gain option;
+// kinova_py/scripts/run_surface.py overrides it with --kp/--ki.
 // ============================================================
 class ForceControllerPI {
 public:

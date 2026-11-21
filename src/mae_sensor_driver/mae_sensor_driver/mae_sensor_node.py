@@ -3,12 +3,12 @@
 mae_sensor_node.py — ROS2 lifecycle driver for MAE SensuReal F/T sensor.
 
 Architecture:
-  MAE sensor (UDP) → this node → /wrench_raw (WrenchStamped) → admittance_node (C++)
+  MAE sensor (UDP) → this node → /wrench_raw (WrenchStamped) → control loop
 
 This node is a thin driver. It does ONE job: read F/T data from the MAE
 sensor over UDP and republish it as a ROS2 WrenchStamped message. All
-filtering, gravity compensation, and control math live in the C++
-admittance node — not here.
+filtering, gravity compensation, and control math live in the consumer
+of /wrench_raw — not here.
 
 Lifecycle transitions:
   on_configure:  Create UDP connection, declare parameters, create publisher.
@@ -98,7 +98,7 @@ class MaeSensorNode(LifecycleNode):
 
         # --- 3. Create publisher ---
         # Use SensorDataQoS-like profile: reliable, volatile, depth 5.
-        # The admittance node only needs the LATEST reading, so a small
+        # The control loop only needs the LATEST reading, so a small
         # queue is fine — old messages are useless in a control loop.
         qos = QoSProfile(
             reliability=ReliabilityPolicy.RELIABLE,
@@ -346,8 +346,8 @@ class MaeSensorNode(LifecycleNode):
     # _tare_callback — ROS service handler for ~/tare
     #
     # Allows re-taring at runtime without restarting the node.
-    # The admittance node calls this after moving the arm to a known
-    # pose. The sensor must be streaming for this to work (bias is
+    # Call it with the arm held at a known pose and the tool free of
+    # contact. The sensor must be streaming for this to work (bias is
     # captured from the live reading).
     # ================================================================
     def _tare_callback(self, request, response):

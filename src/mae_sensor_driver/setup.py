@@ -15,8 +15,11 @@ setup(
     zip_safe=True,
     maintainer='sahil',
     maintainer_email='60265207+Sahilnarola-1007@users.noreply.github.com',
-    description='TODO: Package description',
-    license='TODO: License declaration',
+    description=('ROS 2 lifecycle driver for the MAE SensuReal F/T sensor. '
+                 'Reads the sensor over UDP and publishes the wrench on '
+                 '/wrench_raw (geometry_msgs/WrenchStamped), with a tare '
+                 'service. No filtering or gravity compensation.'),
+    license='Apache-2.0',
     extras_require={
         'test': [
             'pytest',

@@ -40,7 +40,7 @@
 //     aborts after ~10 seconds of inactivity.
 //   - SetServoingMode(SINGLE_LEVEL_SERVOING) required before ExecuteAction.
 //   - SendTwistCommand() expects angular velocities in deg/s, not rad/s.
-//     The admittance controller handles this conversion at the call site.
+//     The caller converts from rad/s before calling setCartesianVelocity().
 //   - SendTwistCommand() blocks for ~73ms (gRPC round-trip), capping the
 //     velocity control loop at ~13 Hz through the high-level API.
 //
@@ -672,13 +672,14 @@ namespace kinova_wrapper
     // acquire mutex_, call the Kortex getter, convert units, return.
     //
     // getCurrentPose() is performance-critical: it takes ~20ms per call
-    // (Kortex gRPC round-trip). The admittance controller caches this in
-    // a background thread to avoid blocking the control loop.
+    // (Kortex gRPC round-trip). A caller running a control loop should
+    // cache it in a background thread rather than block on it.
     //
     // getWrench() uses BaseCyclicClient::RefreshFeedback() on real hardware
     // (not available in mock) because BaseClient doesn't expose external
-    // wrench readings directly. The admittance controller uses the external
-    // MAE SensuReal sensor instead — this method is the fallback.
+    // wrench readings directly. The 1 kHz loop in kinova_lowlevel uses the
+    // external MAE SensuReal sensor instead; this method returns the arm's
+    // own estimate.
     // =========================================================================
 
     // getJointAngles(): Returns all 7 joint angles in radians.
@@ -723,9 +724,9 @@ namespace kinova_wrapper
 
     // getCurrentPose(): Returns end-effector pose (x,y,z in meters,
     // theta_x/y/z in degrees — Kortex ZYX intrinsic Euler convention).
-    // This call takes ~20ms on real hardware (gRPC round-trip). The
-    // admittance controller's pose_thread_ caches this to avoid blocking
-    // the control loop. Returns default-constructed Pose{} on failure.
+    // This call takes ~20ms on real hardware (gRPC round-trip). A caller
+    // running a control loop should cache it off the control thread.
+    // Returns default-constructed Pose{} on failure.
     Pose KinovaInterface::getCurrentPose()
     {
 
@@ -1297,7 +1298,7 @@ namespace kinova_wrapper
     // The upgrade path is Kortex low-level servoing (1 kHz, joint-space).
     //
     // Angular velocities are expected in deg/s (Kortex convention).
-    // The admittance controller converts from rad/s at the call site.
+    // The caller converts from rad/s before calling.
     // =========================================================================
 
     // setCartesianVelocity(): Sends a 6D twist command (3 linear + 3 angular)
