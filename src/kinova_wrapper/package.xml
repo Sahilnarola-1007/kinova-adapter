@@ -4,12 +4,12 @@
   <name>kinova_wrapper</name>
   <version>0.1.0</version>
   <description>
-    Production-grade C++ wrapper around the Kinova Kortex API. Provides RAII
+    C++ wrapper around the Kinova Kortex API. Provides RAII
     resource management, thread-safe motion/state/gripper/trajectory control,
     and a mock-SDK build mode for desk development.
   </description>
   <maintainer email="60265207+Sahilnarola-1007@users.noreply.github.com">Sahil Narola</maintainer>
-  <license>MIT</license>
+  <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>kinova_kinematics</depend>

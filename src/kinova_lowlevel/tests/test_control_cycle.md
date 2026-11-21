@@ -4,7 +4,7 @@ This page explains every test in `tests/test_control_cycle.cpp`: what it checks,
 
 Every test has the same four parts: **Goal** (what the test does), **Why it is needed**, **How, in plain words**, and **How, in code** (the key lines from the test).
 
-There are 24 tests. They need no robot, no Kortex SDK and no mock. Each one builds a `ControlCycle`, calls `step()` with numbers we choose, and checks the numbers that come back.
+The tests need no robot, no Kortex SDK and no mock. Each one builds a `ControlCycle`, calls `step()` with numbers we choose, and checks the numbers that come back.
 
 ## Contents
 
@@ -12,7 +12,7 @@ There are 24 tests. They need no robot, no Kortex SDK and no mock. Each one buil
 - [How to run](#how-to-run)
 - [How to read a test](#how-to-read-a-test)
 - [The rule for the normal axis](#the-rule-for-the-normal-axis)
-- [All 24 tests at a glance](#all-24-tests-at-a-glance)
+- [All tests at a glance](#all-tests-at-a-glance)
 - [Part 1: the chain](#part-1-the-chain-tests-1-to-10)
 - [Part 2: the reflex and the approach switch](#part-2-the-reflex-and-the-approach-switch-tests-11-to-24)
 - [Do the tests really catch bugs?](#do-the-tests-really-catch-bugs)
@@ -100,7 +100,7 @@ Two details:
 - A negative or `NaN` `f_des` is treated as `0`.
 - Contact turns **on** at 1.0 N and **off** below 0.5 N. Between the two, the state stays as it was.
 
-## All 24 tests at a glance
+## All tests at a glance
 
 | # | Test | What it checks in one line |
 |---|---|---|

@@ -3,9 +3,13 @@
 <package format="3">
   <name>mae_sensor_driver</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>
+    ROS 2 lifecycle driver for the MAE SensuReal F/T sensor. Reads the sensor over
+    UDP and publishes the wrench on /wrench_raw (geometry_msgs/WrenchStamped), with
+    a tare service. No filtering or gravity compensation.
+  </description>
   <maintainer email="60265207+Sahilnarola-1007@users.noreply.github.com">sahil</maintainer>
-  <license>TODO: License declaration</license>
+  <license>Apache-2.0</license>
 
   <depend>rclpy</depend>
   <depend>geometry_msgs</depend>

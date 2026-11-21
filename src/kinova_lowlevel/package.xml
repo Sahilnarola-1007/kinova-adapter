@@ -8,11 +8,12 @@
     (force clip, admittance reflex, Cartesian clip, task-to-base rotation, DLS IK,
     joint clip, commanded-anchor integration) as a transport-agnostic library,
     plus a standalone binary that drives it over the Kortex cyclic API or the mock.
-    Not a ROS node: no rclcpp dependency, no spin.
+    The library has no ROS dependency; the binary uses rclcpp only to receive the
+    F/T sensor topic on a helper thread.
   </description>
 
   <maintainer email="60265207+Sahilnarola-1007@users.noreply.github.com">Sahil</maintainer>
-  <license>TODO</license>
+  <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

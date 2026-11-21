@@ -94,7 +94,7 @@ colcon test --packages-select kinova_lowlevel \
 colcon test-result --test-result-base build_tsan --verbose
 ```
 
-**Pass:** 7 tests pass, and the output contains no line starting with
+**Pass:** every test passes in `colcon test-result`, and the output contains no line starting with
 `WARNING: ThreadSanitizer`. When TSan finds a race it also makes the test
 exit with a failure code, so `colcon test` reports it as failed.
 

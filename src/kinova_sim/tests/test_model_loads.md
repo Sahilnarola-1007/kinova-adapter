@@ -6,7 +6,7 @@ Run with: `colcon test --packages-select kinova_sim` (add `--build-base build_hw
 ## Why these tests exist
 
 The simulator is only useful if the simulated arm obeys the same rules as the real one.
-These five tests are guards: each one checks a single property of the robot model
+These tests are guards: each one checks a single property of the robot model
 and fails loudly if someone (a person or a tool) changes it by accident.
 
 All joints and actuators are looked up by **name** (`joint_2`, …), never by position in

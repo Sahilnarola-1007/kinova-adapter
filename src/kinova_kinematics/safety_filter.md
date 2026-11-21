@@ -1,6 +1,6 @@
 # safety_filter.md — SafetyFilter (kinova_kinematics)
 
-Three-site safety filter for the Idea 5 adapter. **Layer: below the contract**, 1 kHz path,
+Three-site safety filter for the adapter. **Layer: below the contract**, 1 kHz path,
 ACTION side — between the frozen policy's action output and the commanded joint positions.
 Part of `kinova_kinematics`; summarised in `design.md` §5.6.
 
@@ -364,18 +364,17 @@ benchmark exercises both flavours.
 
 ## Verification
 
-### Unit tests — `test_safety_filter.cpp`, 30 GTest cases
+### Unit tests — `test_safety_filter.cpp`
 
 Coverage: each bound in isolation, sign preservation on Site 1, `vz` exclusion from both
 Site 2 norms, inward-motion allowance at the workspace faces, uniform-scaling ratio
 preservation on Site 3, continuous-joint sentinel handling, and non-finite rejection at
 all three sites.
 
-Re-run after the workspace box change: `colcon test` on `kinova_kinematics` reports 47 tests,
-0 failures `[MEASURED — lab PC, hardware build tree, 7 Oct 2026]` (45 gtest cases plus the two
-binary-level CTest entries).
+Run with `colcon test --packages-select kinova_kinematics` and read the results with
+`colcon test-result`.
 
-**After the Site 2 split (24 Oct 2026).** The 28 cases still call the legacy `clipCartesian`,
+**After the Site 2 split (24 Oct 2026).** The Site 2 cases still call the legacy `clipCartesian`,
 which is now `clipVelocity` then `clipWorkspace` on one vector. Checks run on a scratch build
 of the split code, outside the lab PC `[COMPUTED — 24 Oct 2026, -Wall -Wextra -Wpedantic, zero
 warnings]`:
@@ -614,7 +613,7 @@ at λ = 0.05 (`design.md` §8.6).
 |------|---------|
 | `SafetyFilter.hpp` | Interface — types, bounds struct, class declaration |
 | `SafetyFilter.cpp` | Implementation — `clipForce`, `clipVelocity`, `clipWorkspace`, `clipJoint`, plus the legacy `clipCartesian` wrapper |
-| `tests/test_safety_filter.cpp` | 30 GTest cases (28 on the legacy Site 2 call, migration pending) |
+| `tests/test_safety_filter.cpp` | GTest cases; the Site 2 cases still use the legacy call, migration pending |
 | `tests/benchmark_safety_filter.cpp` | Four-scenario latency benchmark with counter self-checks (legacy Site 2 call; migration pending) |
 | `safety_filter.md` | This document — architecture, rationale, bounds, results |
 

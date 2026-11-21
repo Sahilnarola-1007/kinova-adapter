@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// KinovaInterface.hpp — Production-grade wrapper around Kortex API
+// KinovaInterface.hpp — wrapper around the Kortex API
 // =============================================================================
 //
 // Purpose:  Reduce 50+ lines of Kortex boilerplate to clean, safe, single-line calls.

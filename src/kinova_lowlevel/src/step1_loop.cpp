@@ -200,8 +200,8 @@ constexpr int kRtPriority = 80;
 constexpr int kRtCpu      = 2;
 
 // --- Force path ---
-// The sensor node publishes at 500 Hz by default (publish_rate_hz in
-// mae_sensor_node.py), one sample every 2 ms. 20 ms is ten publish periods:
+// The sensor node publishes at 1 kHz by default (publish_rate_hz in
+// mae_sensor_node.py), one sample every 1 ms. 20 ms is twenty publish periods:
 // long enough not to fire on scheduling jitter in the Python publisher, short
 // enough that a frozen reading cannot press for long. At the 2 mm/s approach
 // speed, 20 ms is 40 um of travel.
@@ -720,7 +720,7 @@ int main(int argc, char** argv) {
 
     // A default-constructed SafetyBounds carries the header's literal values.
     // Once the manifest exists these come from it, so simulation and hardware
-    // are provably bounded by the same numbers.
+    // read the same numbers.
     const SafetyBounds  bounds{};
     kl::ControlCycle    cycle_chain(q0_rad, bounds);
     cycle_chain.setTaskFrame(surfaceFrame());

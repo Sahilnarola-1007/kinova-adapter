@@ -10,7 +10,7 @@ The tests in `test_control_cycle.cpp` feed `ControlCycle` a force number that we
 - [One cycle of the simulated loop](#one-cycle-of-the-simulated-loop)
 - [The start pose](#the-start-pose)
 - [How to run](#how-to-run)
-- [The 7 tests at a glance](#the-7-tests-at-a-glance)
+- [The tests at a glance](#the-tests-at-a-glance)
 - [The tests one by one](#the-tests-one-by-one)
 - [What the mock leaves out](#what-the-mock-leaves-out)
 
@@ -94,7 +94,7 @@ colcon test-result --verbose
 
 These tests are only built with the mock (`-DUSE_KORTEX_MOCK=ON`, the default).
 
-## The 7 tests at a glance
+## The tests at a glance
 
 | # | Test | What it checks in one line |
 |---|---|---|

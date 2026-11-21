@@ -1,6 +1,6 @@
 # design.md — kinova_kinematics
 
-Engineering record for the kinematics-and-clipping stage of the Idea 5 adapter. The README is
+Engineering record for the kinematics-and-clipping stage of the adapter. The README is
 for deciding whether to care; this file is for the reader who has decided.
 
 Provenance tags used throughout: `[MEASURED]` on this hardware / lab PC, run identified ·
@@ -29,7 +29,7 @@ lateral error is injected in software at reset.
 `[MEASURED — convention confirmed by FK checks, §8.1]`. The public API takes and returns radians;
 the deg↔rad seam is owned by the 1 kHz loop (D-25), and so is the wrapped↔signed seam (§4).
 
-**Idea 5 goal, current wording.** One frozen force-conditioned policy performs a connector
+**Project goal, current wording.** One frozen force-conditioned policy performs a connector
 insertion across kinematically different cobots driven through position/velocity interfaces.
 Real validation on a Gen3 7-DOF; cross-body evidence primarily in MuJoCo, with a Gen3 6-DOF in
 the lab as a stretch objective; zero target-robot data, zero gradient steps on the policy. The
@@ -428,7 +428,7 @@ previous value and still call `Refresh()` — skipping the call trips the firmwa
 All tests run off-robot; no mock is needed because there is no vendor dependency. `solveDLS`
 being public (D-26) is what makes the linear algebra testable against an injected J.
 
-**`test_dls.cpp` — 17 cases.** Fixtures are `[diag(s₀..s₅) | 0]` Jacobians, so singular values
+**`test_dls.cpp`.** Fixtures are `[diag(s₀..s₅) | 0]` Jacobians, so singular values
 are known exactly and one can be placed at σ = λ; a **duplicate-column** variant gives a
 non-trivial null space so the minimum-norm claim is falsifiable rather than tautological.
 
@@ -441,7 +441,7 @@ passes `λ > 0` and is caught only by `isfinite`), non-finite J, non-finite twis
 printed from a test-only SVD. 15–17. `manipulability`: known value 720, rank-deficient ⇒ 0.0,
 non-finite ⇒ NaN.
 
-**`test_safety_filter.cpp` — 28 cases.** Each bound in isolation; sign preservation at Site 1;
+**`test_safety_filter.cpp`.** Each bound in isolation; sign preservation at Site 1;
 vz exclusion from both Site 2 norms; α/β independence; inward motion allowed at the workspace
 faces and past joint limits (recovery); uniform-scaling ratio preservation; continuous-joint
 sentinels never refuse; zero-input paths (HOLD runs them 1000×/s); non-finite rejection at all

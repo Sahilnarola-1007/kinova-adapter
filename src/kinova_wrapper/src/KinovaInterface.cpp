@@ -1,5 +1,5 @@
 // =============================================================================
-// KinovaInterface.cpp — Production-grade C++ wrapper for the Kinova Gen3
+// KinovaInterface.cpp — C++ wrapper for the Kinova Gen3
 //                       Kortex SDK (7-DOF arm + Robotiq 2F-85 gripper)
 // =============================================================================
 //
@@ -44,11 +44,7 @@
 //   - SendTwistCommand() blocks for ~73ms (gRPC round-trip), capping the
 //     velocity control loop at ~13 Hz through the high-level API.
 //
-// Consumers:
-//   - admittance_controller (admittance_node.cpp) — velocity control loop
-//   - kinova_moveit_bridge — FollowJointTrajectory action server
-//   - KinovaLifecycleController — ROS2 lifecycle node with joint state pub
-//   - Direct use in hardware test suites (6 test files)
+// Role: the Kortex interface layer. Callers use this class instead of the SDK.
 //
 // Author: Sahil Narola — MEng, Carleton University (ABLL Lab)
 // =============================================================================
@@ -1280,8 +1276,8 @@ namespace kinova_wrapper
     // =========================================================================
     // Part 7: Cartesian Velocity Control
     //
-    // Streaming velocity commands for real-time control loops (admittance
-    // controller, visual servoing). Three-layer safety architecture:
+    // Streaming velocity commands for control loops through the high-level
+    // API. Three-layer safety architecture:
     //
     //   Layer 1 — Velocity clamping: per-axis hard limits on linear
     //     (±0.5 m/s) and angular (±40 deg/s) velocities.

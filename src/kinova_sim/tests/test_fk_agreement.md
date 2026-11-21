@@ -16,7 +16,7 @@ different sources:
 If those two disagree, every number the simulator produces is measuring a slightly
 different robot from the one the controller thinks it is driving. Positions, contact
 normals and the task frame would all be quietly wrong, and nothing else in the project
-would notice. These six tests are the one place that comparison happens.
+would notice. These tests are the one place that comparison happens.
 
 ### What makes the comparison fair
 

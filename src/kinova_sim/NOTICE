@@ -1,0 +1,12 @@
+kinova_sim
+Licensed under the Apache License, Version 2.0 (see LICENSE at the repository root).
+
+This package includes third-party files under a different license:
+
+models/gen3/gen3.xml and models/gen3/assets/*.stl
+  Source:    MuJoCo Menagerie, https://github.com/google-deepmind/mujoco_menagerie
+             commit 6da8b971844845de6ab27315aacc3a3fea4ddb8e, path kinova_gen3/
+  License:   BSD-3-Clause, Copyright (c) 2018, Kinova inc.
+             Full text in models/gen3/LICENSE, which stays with these files.
+  Modified:  gen3.xml is edited; every edit is listed in models/gen3/PROVENANCE.md.
+             The mesh files are unmodified.

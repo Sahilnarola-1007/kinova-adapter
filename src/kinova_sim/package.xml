@@ -13,7 +13,7 @@
   </description>
 
   <maintainer email="60265207+Sahilnarola-1007@users.noreply.github.com">Sahil</maintainer>
-  <license>MIT</license>
+  <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

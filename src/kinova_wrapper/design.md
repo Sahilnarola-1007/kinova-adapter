@@ -13,9 +13,9 @@ The Kortex SDK provides low-level access to the Kinova Gen3 but imposes signific
 | Thread safety | None — caller's responsibility | Built-in `std::mutex` on every call |
 | Input validation | None — SDK crashes on empty IP, ignores bad joint angles | Validates before touching SDK |
 | Error handling | Exceptions only, no graceful fallback | `bool` returns for expected failures, exceptions for unrecoverable |
-| Testing without hardware | Not possible | Mock SDK via `#ifdef`, 25 Google Tests run without robot |
+| Testing without hardware | Not possible | Mock SDK via `#ifdef`; the unit tests run without a robot |
 
-The wrapper sits between application code (ROS2 nodes, pick-and-place logic, RL policies) and the raw SDK. Application code never touches Kortex directly.
+This package is the Kortex interface layer: application code calls the wrapper and never touches Kortex directly.
 
 ---
 
@@ -25,8 +25,8 @@ The wrapper sits between application code (ROS2 nodes, pick-and-place logic, RL 
 ┌──────────────────────────────────────────────────────────────────┐
 │  Application Layer                                               │
 │                                                                  │
-│  ROS2 Lifecycle Node ─── Action Server ─── Perception Pipeline   │
-│  (KinovaLifecycleController)  (MoveToPose)    (future: Week 5+)  │
+│  Code that commands the arm through the high-level Kortex API    │
+│                                                                  │
 └────────────────────────────────┬─────────────────────────────────┘
                                  │
                                  ▼
@@ -346,7 +346,6 @@ Signature: bool executeTrajectory(const vector<TrajectoryPoint>& waypoints, Moti
 bool setCartesianVelocity(vx, vy, vz, wx, wy, wz)
 
 Purpose:    Send continuous Cartesian velocity command. Non-blocking.
-            Foundation for force control (Week 4) and visual servoing (Week 16).
 
 Steps:
   1. Check connected_, e_stop_active_

@@ -163,7 +163,7 @@ The build fails fast with a `FATAL_ERROR` if `${KORTEX_DIR}/lib/release/libKorte
 ### Hardware bring-up checklist
 
 1. Arm powered and reachable at `192.168.1.10`.
-2. Re-add the host route to the arm after every reboot — it does not persist. On the lab PC this is the netplan route to `192.168.1.10` via `enp6s0f3`; the interface name is machine-specific.
+2. Re-add the host route to the arm after every reboot — it does not persist. The interface name is machine-specific.
 3. Build with `-DUSE_KORTEX_MOCK=OFF`.
 4. Verify with a hardware test before running any control loop.
 
@@ -318,15 +318,15 @@ kinova_wrapper/
 
 Registered via `ament_add_gtest` and built only when `BUILD_TESTING` and `USE_KORTEX_MOCK` are both ON.
 
-| Suite | Target | Tests | Covers |
-|---|---|---|---|
-| `test_connection.cpp` | `test_connection` | 4 | empty-IP rejection, successful connect, state after disconnect, disconnect-when-never-connected |
-| `test_motion.cpp` | `test_motion` | 7 | disconnected rejection, wrong vector size, valid motion, e-stop gating, joint-angle read size, read-when-disconnected, motion resumes after clearing e-stop |
-| `gripper_test.cpp` | `test_gripper` | 14 | valid/invalid/out-of-range positions, disconnected and e-stopped rejection, open/close, position read-back, object detected vs not (mock stall simulation), open-after-close |
-| `TrajectoryTest.cpp` | `test_trajectory` | 10 | valid trajectory, empty, wrong joint count, non-monotonic and duplicate timestamps, joint-limit violation, callback fire count, async, zero start time, e-stop rejection |
-| `test_velocity.cpp` | `test_velocity` | 5 | disconnected rejection, e-stop rejection, clamping, `stopMotion` zeroes the twist, watchdog auto-stop |
+| Suite | Target | Covers |
+|---|---|---|
+| `test_connection.cpp` | `test_connection` | empty-IP rejection, successful connect, state after disconnect, disconnect-when-never-connected |
+| `test_motion.cpp` | `test_motion` | disconnected rejection, wrong vector size, valid motion, e-stop gating, joint-angle read size, read-when-disconnected, motion resumes after clearing e-stop |
+| `gripper_test.cpp` | `test_gripper` | valid/invalid/out-of-range positions, disconnected and e-stopped rejection, open/close, position read-back, object detected vs not (mock stall simulation), open-after-close |
+| `TrajectoryTest.cpp` | `test_trajectory` | valid trajectory, empty, wrong joint count, non-monotonic and duplicate timestamps, joint-limit violation, callback fire count, async, zero start time, e-stop rejection |
+| `test_velocity.cpp` | `test_velocity` | disconnected rejection, e-stop rejection, clamping, `stopMotion` zeroes the twist, watchdog auto-stop |
 
-**40 unit tests total.** Run them with:
+Run them, then read the counts from `colcon test-result`:
 
 ```bash
 colcon test --packages-select kinova_wrapper
@@ -394,6 +394,6 @@ That is adequate for slow compliant motion such as surface following, and insuff
 
 ---
 
-## Downstream consumers
+## Role
 
-Other packages in the workspace that link this library: the admittance controller's velocity loop, the MoveIt bridge's `FollowJointTrajectory` action server, the ROS 2 lifecycle controller node, and the hardware test suites.
+This package is the Kortex interface layer: the only code that talks to the Kortex SDK's high-level API.

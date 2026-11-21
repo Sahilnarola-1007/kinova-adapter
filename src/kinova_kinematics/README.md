@@ -4,9 +4,9 @@
 > three-site safety filter for the Kinova Gen3 7-DOF — the kinematics-and-clipping stage of the
 > adapter, **below the contract**, on the 1 kHz path.
 
-**Part of:** Idea 5 — a frozen force-conditioned connector-insertion policy ported across cobots
+**Part of:** a frozen force-conditioned connector-insertion policy ported across cobots
 through a locked interface contract. Real validation on one arm (Gen3 7-DOF); cross-body
-evidence primarily in simulation (MuJoCo). See `idea5_full_proposal.pdf` in the umbrella project.
+evidence primarily in simulation (MuJoCo).
 
 **Layer:** Below the contract (adapter). Knows the robot. This is the part a port rewrites.
 
@@ -59,7 +59,7 @@ Two independent paths run through this package and share no code:
                                                q_send = q_send_prev + q̇·dt  (kinova_lowlevel)
 ```
 
-*Figure: this package's position in the Idea 5 layer model and the obs/action split inside it.
+*Figure: this package's position in the layer model and the obs/action split inside it.
 Structural — nothing measured. Sep 2026; loop owner corrected to `kinova_lowlevel` Oct 2026.*
 
 ---
@@ -262,8 +262,8 @@ kinova_kinematics/
 │   └── SafetyFilter.cpp
 ├── tests/
 │   ├── test_fk.cpp                 # FK/Jacobian/IK smoke, own main()
-│   ├── test_dls.cpp                # 17 gtest cases: DLS core, guards, manipulability
-│   ├── test_safety_filter.cpp      # 28 gtest cases: three sites + counter
+│   ├── test_dls.cpp                # gtest: DLS core, guards, manipulability
+│   ├── test_safety_filter.cpp      # gtest: three sites + counter
 │   ├── benchmark_dls.cpp           # IK latency → CSV
 │   └── benchmark_safety_filter.cpp # filter latency, 4 scenarios, counter self-checks → CSV
 ├── CMakeLists.txt
@@ -279,9 +279,7 @@ kinova_kinematics/
 
 **Done.** FK, numerical Jacobian, `solveDLS` / `jointVelocityDLS`, `manipulability()`,
 `solveIK` (offline), three-site `SafetyFilter` with `InterventionCounter`. 
-green off-robot (45 gtest cases in two binaries; `colcon test-result` reports 47,
-which includes the two binary-level CTest entries; re-run 7 Oct 2026 after the workspace box
-change, 47 of 47 pass). 
+The unit tests run off-robot; read the results with `colcon test-result`.
 IK and filter latency benchmarked (Steps 6.2, 6.4 closed 4 Sep 2026).
 Integrated into the 1 kHz loop (`kinova_lowlevel`) and run on the arm: 60 s of scripted
 free-space motion with zero refusals and no fault (7 Oct 2026).
