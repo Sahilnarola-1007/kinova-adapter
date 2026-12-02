@@ -18,7 +18,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-FORCE_REFS_N = [(5.0, 'f_des 5 N'), (15.0, 'f_n_max 15 N'), (20.0, 'overload 20 N')]
+FORCE_REFS_N = [(5.0, 'f_des 5 N'), (15.0, 'f_n_max 15 N'), (40.0, 'overload 40 N')]
 REFLEX_CLAMP = 0.02       # [m/s] |vz| bound of the admittance reflex
 GAP_ABORT_DEG = 1.5       # [deg] kGapAbortDeg
 ZOOM_S = 2.0              # [s] after contact, Figure 2

@@ -94,7 +94,7 @@ comparison rather than something to hope for.
 pose, which is larger than the 10 mm clearance budget suggests, so the commanded 1 mm
 overlap is really about 5 mm of approach, of which 2.64 mm ends up as penetration and the
 rest as further arm deflection. The press therefore lands at ~18.7 N, well above the 5 N
-hardware operating point and past the 20 N overload latch. That is not a problem for a sign
+hardware operating point, though below the 40 N overload latch. That is not a problem for a sign
 and magnitude check, but the closed-loop runs need the number, because there the admittance
 reflex is what regulates the force.
 

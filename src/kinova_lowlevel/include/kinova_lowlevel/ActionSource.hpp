@@ -15,8 +15,8 @@
 // change rather than a LOGIC change: the same ScriptedSource drives the same
 // ControlCycle whether feedback came from the mock or from a Gen3 over UDP.
 //
-// ActionHolder is the 13 Hz -> 1 kHz boundary. One policy output has to serve
-// ~77 consecutive cycles; the holder decides what the loop reads in between.
+// ActionHolder is the 30.3 Hz -> 1 kHz boundary. One policy output has to serve
+// 33 cycles ≈ 30.3 Hz; the holder decides what the loop reads in between.
 // Step 1 ships ZOH. Step 2 swaps the rule inside fill() and touches nothing
 // else.
 // =============================================================================
@@ -86,7 +86,7 @@ public:
 // "13 Hz" as given forces a rounding question every cycle. Choosing the cycle
 // count instead makes the boundary reproducible from the counter alone, with no
 // clock involved — which is what lets MuJoCo use the identical count.
-// 77 cycles = 12.987 Hz
+// 33 cycles ≈ 30.3 Hz
 // -----------------------------------------------------------------------------
 class ActionHolder {
 public:

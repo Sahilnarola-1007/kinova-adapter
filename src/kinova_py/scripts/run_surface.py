@@ -49,8 +49,9 @@ R_BASE_TASK = np.array([[1.0,  0.0,  0.0],
                         [0.0, -1.0,  0.0],
                         [0.0,  0.0, -1.0]])
 
-# Run-level backstops. The force one sits above kForceOverloadN, which unloads first.
-ABORT_F_N = 25.0          # [N]
+# Run-level backstops. The force one must sit above kForceOverloadN, so the overload latch
+# unloads first and this abort catches only a force the unload failed to stop.
+ABORT_F_N = 50.0          # [N]
 ABORT_QVEL = 5.0          # [rad/s], ||qvel||_2 over the arm's joints
 MAX_CYCLES = 60000
 NO_CONTACT_S = 15.0       # [s] no contact by then ends the run as a result, not a fault

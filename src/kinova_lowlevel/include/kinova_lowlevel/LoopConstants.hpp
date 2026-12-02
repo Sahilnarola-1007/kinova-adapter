@@ -20,10 +20,17 @@ constexpr double      kLoopPeriodUs = 1000.0;
 constexpr double      kDtS          = kLoopPeriodUs * 1e-6;
 
 // Policy-rate boundary, in CYCLES rather than hertz — see ActionSource.hpp for
-// why an integer count is the reproducible form. The value itself is a
-// placeholder that exercises the holder; the rate the frozen policy runs at is
-// settled when the policy exists.
-constexpr uint32_t    kPolicyPeriodCycles = 77;
+// why an integer count is the reproducible form. 33 cycles = 30.3 Hz, the rate
+// the policy runs at; 33 = 3 x 11, so three wrench samples 11 cycles apart
+// tile one policy step exactly.
+constexpr uint32_t    kPolicyPeriodCycles = 33;
+
+// Spacing of the wrench samples stacked into one observation. Three samples
+// 11 cycles apart span 22 cycles, so all three fall inside one policy period
+// and no sample is shared between consecutive observations.
+constexpr uint32_t    kWrenchStackSpacingCycles = 11;
+static_assert(2 * kWrenchStackSpacingCycles < kPolicyPeriodCycles,
+              "three stacked wrench samples must fit inside one policy period");
 
 // --- GAP abort [deg] ---
 // Derived on hardware from the single-joint servo rig: steady-state gap ~0.10
@@ -55,7 +62,7 @@ constexpr uint32_t    kHoldAbortCycles = 64;
 // for the rest of the run, so the reflex backs off until contact is lost.
 // Stopping the loop instead would leave the arm holding its position, still
 // pressing.
-constexpr double kForceOverloadN = 20.0;      // [N]
+constexpr double kForceOverloadN = 40.0;      // [N]
 
 /// Zero the tangential channels while the tool is not touching, so it
 /// never slides through free space. The force channel is untouched.

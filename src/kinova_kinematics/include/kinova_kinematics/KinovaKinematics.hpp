@@ -101,8 +101,9 @@ class KinovaKinematics{
          *                   1/(2λ) at σ = λ [DERIVED, design.md §5.3.2]. λ is a
          *                   threshold on σ and the σ spectrum is arm-specific, so λ
          *                   is re-tuned per robot (design.md §5.3.4). It lives in the
-         *                   adapter, below the contract. Provisional 0.05 [DESIGN];
-         *                   set by the λ sweep.
+         *                   adapter, below the contract. Production 0.01 [DESIGN]:
+         *                   at 0.05 the damping leaked about 1.5 % of a pure normal
+         *                   command into lateral motion at the tool-down pose.
          * @return DlsResult; check ok before using qdot.
          */
         DlsResult jointVelocityDLS(const std::array<double,7>& q_meas_rad,

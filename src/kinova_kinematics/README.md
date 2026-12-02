@@ -174,7 +174,8 @@ free space, scripted Cartesian motion from the Home pose, λ = 0.05, runs
 | Tip z: not commanded | −0.17 … 0.00 cm | −0.34 … 0.00 cm |
 
 Tip positions are `computeFK` on the logged measured joints. Three things to read from it: the
-y overshoot (+15 %) is the damping cost of λ = 0.05 at this pose; the tip drifts about 1 mm per
+y overshoot (+15 %) is the damping cost of λ = 0.05 at this pose (the production value is now
+λ = 0.01; these runs predate it); the tip drifts about 1 mm per
 20 s because nothing closes the loop in task space; and an independent Python model of the chain
 predicted these ranges before the runs and matches the logs to 0.08 cm. Detail, and the 6 Oct
 run that found two silent one-way refusals, in `design.md` §8.6.
@@ -211,8 +212,8 @@ the histogram is committed at Step 9.
   provisionally on 7 Oct 2026 to contain the Home pose); D-27 joint limits duplicated between
   `KinovaKinematics.cpp` and `SafetyFilter.hpp` — the sentinel half closed 25 Oct 2026 (both
   copies carry identical values and ±1e9 sentinels), so only the duplication half remains open;
-  production λ (provisional 0.05, set by the λ sweep;
-  +15 % tracking error on one axis measured at the Home pose); manipulability metric (D-20).
+  adaptive λ (production λ is 0.01; the +15 % tracking error on one axis at the Home pose was
+  measured at 0.05); manipulability metric (D-20).
 - **Stated precondition.** Site 1 clips a desired normal force that only means something if the
   target arm carries a mounted, calibrated external 6-axis wrist F/T sensor. An arm without one
   is out of scope for this stack.

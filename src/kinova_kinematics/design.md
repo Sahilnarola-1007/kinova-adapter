@@ -255,8 +255,9 @@ The literature answer is variable damping keyed to σ_min, which needs an SVD ev
 not measured, and a different, more expensive operation than the LDLᵀ solve.
 
 **Decision `[DESIGN]`.** λ is held small and constant for tracking; the velocity bound is
-enforced downstream at Site 3. **Provisional λ = 0.05** — a starting point, replaced by the λ
-sweep (§7 item 7). λ is a per-call parameter, validated inside `solveDLS`
+enforced downstream at Site 3. **Production λ = 0.01.** The first value, 0.05, turned a pure
+task-normal command into about 1.5 % lateral motion at the tool-down pose, a leak the policy
+would otherwise have to learn. λ is a per-call parameter, validated inside `solveDLS`
 (`!(λ > 0) || !isfinite(λ)` rejects 0, negative, NaN, ±∞). λ must be strictly positive: at
 λ = 0, `JJᵀ` may be exactly singular and the factorisation is no longer guaranteed.
 
@@ -639,7 +640,7 @@ What the two runs establish:
 | D-14 tool offset | Hardware FK check | Step 3 records FK-vs-Kortex with the 7 mm accounted for |
 | D-20 manipulability metric | Singularity monitor in the loop | Wall-clock cost of each candidate against the remaining budget (§5.4) — measure before choosing |
 | D-27 joint-limit duplication | Manifest schema; `pos_refused_mask` invariant | Single source of truth. As of 7 Oct 2026 both copies carry the same values and ±1e9 sentinels, but they are still two copies. The sentinel choice still matters for the manifest: ±2π and ±1e9 are **not equivalent** — 2π refuses at 6.28 rad, 1e9 never refuses — and a manifest adopting ±2π silently changes the mask from 42 to 127 |
-| Production λ | Hardware integration | λ sweep (§7 item 7). Hardware evidence at λ = 0.05: +15 % on one axis at the Home pose (§8.6) |
+| Production λ | Hardware integration | λ = 0.01; hardware hold at 0.01 not yet run. Hardware evidence at λ = 0.05: +15 % on one axis at the Home pose (§8.6) |
 | Adaptive λ | Second robot in MuJoCo | Measure a per-cycle σ_min estimate's cost first |
 | Position refusal: is bounding `q_send` enough? | Whether Site 3 needs a margin | Step 3 overshoot measurement on joints 2/4/6: peak `q_meas − q_send` after a step, several speeds. If zero, `v·dt` on `q_send` is correct and the `stop_horizon_s` rename is dropped; otherwise add margin ε to `SafetyBounds` (with D-04). τ = 15.7 ms is the lag, not the fix — a τ horizon applies only to a check made against `q_meas` |
 | Clock-floor conflict | Any published timing number | Re-measure under one protocol (Step 9) |

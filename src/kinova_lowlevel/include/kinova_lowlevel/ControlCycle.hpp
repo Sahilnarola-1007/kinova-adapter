@@ -40,7 +40,7 @@ inline constexpr std::size_t kNumJoints = 7;
 
 /// ControlCycle's default DLS damping and flange-to-tip distance [m], named so
 /// every caller, including the Python binding, reads the one value.
-inline constexpr double kDefaultLambda      = 0.05;
+inline constexpr double kDefaultLambda      = 0.01;
 inline constexpr double kDefaultToolOffsetZ = 0.113;   // [m]
 
 /**
@@ -92,9 +92,11 @@ public:
      *                      lives here and is never re-anchored to the measured
      *                      position.
      * @param bounds        Safety limits for all three filter sites.
-     * @param lambda        DLS damping, > 0 and finite. Provisional 0.05, to be
-     *                      set by the lambda sweep. Lives below the portability
-     *                      contract: re-tuned per robot, never seen by the policy.
+     * @param lambda        DLS damping, > 0 and finite. Default 0.01: at 0.05 the
+     *                      damping turned a pure task-z command into 1.5 % lateral
+     *                      motion at the tool-down pose, a leak the policy must not
+     *                      have to learn. Lives below the portability contract:
+     *                      re-tuned per robot, never seen by the policy.
      * @param tool_offset_z [m] flange-to-tip distance forwarded to the
      *                      kinematics. Default 0.113 m, measured on the current
      *                      test handle.
