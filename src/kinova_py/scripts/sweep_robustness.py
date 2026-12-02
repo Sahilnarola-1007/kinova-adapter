@@ -221,11 +221,11 @@ def print_cell(c):
         print(f'    ... {len(ch) - CHANGES_PRINTED} more in sweep_results.json')
 
 
-def print_table(title, cells, fmt):
+def print_table(title, cells, fmt, kp_grid):
     print(f'\n{title}')
-    print(f"{'solref k':>9} | " + ' | '.join(f'kp {kp_gain:<14g}' for kp_gain in KP_GRID))
+    print(f"{'solref k':>9} | " + ' | '.join(f'kp {kp_gain:<14g}' for kp_gain in kp_grid))
     for k, _ in SOLREF_GRID:
-        row = [fmt(cells[(k, kp_gain)]) for kp_gain in KP_GRID]
+        row = [fmt(cells[(k, kp_gain)]) for kp_gain in kp_grid]
         print(f'{k:>9g} | ' + ' | '.join(f'{v:<17}' for v in row))
 
 
@@ -233,7 +233,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--out-dir', default=None,
                         help=f'sweep folder (default {DEFAULT_RUNS_DIR}/<timestamp>_sim_sweep)')
+    parser.add_argument('--kp', type=float, nargs='+', default=KP_GRID,
+                        help='reflex kp values [m/s per N] (default: %(default)s)')
     args = parser.parse_args()
+    kp_grid = args.kp
     out_dir = args.out_dir or os.path.join(
         DEFAULT_RUNS_DIR, datetime.datetime.now().strftime('%Y-%m-%d_%H%M%S') + '_sim_sweep')
     os.makedirs(out_dir, exist_ok=True)
@@ -241,7 +244,7 @@ def main():
 
     cells = {}
     for k, k_contact in SOLREF_GRID:
-        for kp_gain in KP_GRID:
+        for kp_gain in kp_grid:
             cell_dir = os.path.join(out_dir, f'k_{k:g}_kp_{kp_gain:g}')
             cells[(k, kp_gain)] = run_cell(cell_dir, k, k_contact, kp_gain, hold_after_s, kp.kDtS)
             print(f"ran {os.path.basename(cell_dir)}: {cells[(k, kp_gain)]['verdict']}", flush=True)
@@ -249,12 +252,13 @@ def main():
     for key in sorted(cells):
         print_cell(cells[key])
 
-    print_table('VERDICTS (solref k down, reflex kp across)', cells, lambda c: c['verdict'])
+    print_table('VERDICTS (solref k down, reflex kp across)', cells, lambda c: c['verdict'],
+                kp_grid)
 
     def stiffness(c):
         v = c.get('window', {}).get('achieved_stiffness_n_per_mm')
         return 'n/a' if v is None else f'{v:.3f} N/mm'
-    print_table('ACHIEVED STIFFNESS over the verdict window', cells, stiffness)
+    print_table('ACHIEVED STIFFNESS over the verdict window', cells, stiffness, kp_grid)
 
     print(f'\nAchieved stiffness more than {100 * STIFFNESS_SHIFT_FRAC:g} % off the calibration:')
     shifted = 0

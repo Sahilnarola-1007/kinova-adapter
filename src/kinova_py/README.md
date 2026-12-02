@@ -36,12 +36,14 @@ trampoline, which is not provided. Use the bound C++ sources.
 
 ## The simulated arm
 
+`kinova_py.plug_socket` generates procedural plugs (four types, dimensions drawn per episode) and the box-built sockets that fit them. `kinova_py.plug_scene.build_plug_scene` writes one episode's insertion scene (kinova_sim's arm and MAE sensor, a holder, the plug and its socket) and returns it with the tool offset; load it with `SimArm(path, contact=CONTACT_PLUG)`.
+
 `kinova_py.sim_arm.SimArm` loads a MuJoCo scene (normally kinova_sim's `wipe_scene.xml`) and
 presents the arm in radians and newtons:
 
 | Call | Does |
 |---|---|
-| `SimArm(scene_path)` | load; resolve joints, actuators, `tool_tip`, `ft_force` and `ft_torque` by name |
+| `SimArm(scene_path, contact=CONTACT_WIPE)` | load; resolve joints, actuators, `tool_tip`, `ft_force` and `ft_torque` by name; `contact` picks the tool/workpiece geoms: `CONTACT_WIPE` (`handle_bar` / `block_top`, `bar_block` pair) or `CONTACT_PLUG` (any `plug_*` / any `sock_*` geom) |
 | `seed(q_rad)` | set qpos and the servo targets to `q_rad`, zero the arm's qvel, `mj_forward` |
 | `settle()` | 2000 steps at the current targets; raises if `‖qvel‖ ≥ 1e-3 rad/s` afterwards |
 | `reset(q_rad)` | `mj_resetData`, then `seed` and `settle`; the model, and so the contact solref, is kept |
@@ -49,10 +51,10 @@ presents the arm in radians and newtons:
 | `read()` | `(q_rad, f_tool)` without stepping |
 | `step_wrench(q_send_rad)` | as `step()`, returning the pre-step `(q_rad, f_tool, t_tool)` |
 | `read_wrench()` | `(q_rad, f_tool, t_tool)` without stepping; `t_tool` [N·m] about `ft_site`'s origin, the housing's tool-side face [SPEC — MAE support] torque is reported about the sensor's tool-side face, which is ft_site. |
-| `tool_gravity_params()` | `(mass [kg], CoG [m], g [m/s²])` of body `tool` for a `GravityCompensator`: CoG from `ft_site`'s origin in the TOOL frame; raises if `tool` has child bodies or gravity is not along world −z |
-| `contact_summary()` | `handle_bar` / `block_top` contacts: `(count, summed normal force [N], deepest penetration [m], positive = overlap)`, same instant as the next `step()`'s reading |
-| `contact_solref()` | `(stiffness, damping)` of the `bar_block` pair, positive, solref's direct form |
-| `set_contact_solref(stiffness, damping)` | write the pair's solref as `(-stiffness, -damping)`; solver coefficients, not N/m |
+| `tool_gravity_params()` | `(mass [kg], CoG [m], g [m/s²])` of body `tool` and all its descendants for a `GravityCompensator`: CoG from `ft_site`'s origin in the TOOL frame; raises if a descendant has a joint or gravity is not along world −z |
+| `contact_summary()` | tool/workpiece contacts: `(count, summed normal force [N], deepest penetration [m], positive = overlap)`, same instant as the next `step()`'s reading |
+| `contact_solref()` | `(stiffness, damping)` of the `bar_block` pair, or of the `plug_*` / `sock_*` geoms, positive in solref's direct form |
+| `set_contact_solref(stiffness, damping)` | write the pair's (or those geoms') solref as `(-stiffness, -damping)`; solver coefficients, not N/m |
 | `model`, `data` | the MuJoCo objects, e.g. for `mujoco.viewer` |
 
 `f_tool` [N] is the force ON the tool in the computeFK TOOL frame, converted by the bound

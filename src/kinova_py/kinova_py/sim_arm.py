@@ -23,6 +23,11 @@ from . import sensorToTool
 # A contract constant, not a model property: ControlCycle takes std::array<double, 7>.
 NUM_JOINTS = 7
 
+# Contact modes: which geoms count as the tool/workpiece contact.
+CONTACT_WIPE = 'wipe'    # handle_bar vs block_top, solver parameters on the bar_block pair
+CONTACT_PLUG = 'plug'    # any plug_* geom vs any sock_* geom, solver parameters on the geoms
+CONTACT_MODES = (CONTACT_WIPE, CONTACT_PLUG)
+
 # Settling at the hold pose: a fixed budget of 1 ms steps, then a check that the arm
 # is actually still. Free space converges in about 1000 steps (||qvel|| ~1e-9), so
 # 2000 is a 2x budget. The gate sits far above the ~1e-9 settled value and far below
@@ -42,8 +47,15 @@ def _require_id(model, obj_type, name, kind):
 class SimArm:
     """One simulated Gen3 loaded from a scene file; every name resolved once."""
 
-    def __init__(self, scene_path):
-        """Load the scene. Raises ValueError on a load failure, RuntimeError on a missing element."""
+    def __init__(self, scene_path, contact=CONTACT_WIPE):
+        """Load the scene. Raises ValueError on a load failure, RuntimeError on a missing element.
+
+        contact selects the tool/workpiece contact: CONTACT_WIPE for the wipe scene's handle bar
+        on its block, CONTACT_PLUG for a plug_scene model's plug in its socket.
+        """
+        if contact not in CONTACT_MODES:
+            raise ValueError(f'SimArm: contact must be one of {CONTACT_MODES}, got {contact!r}')
+        self.contact_mode = contact
         self.model = mujoco.MjModel.from_xml_path(scene_path)
         self.data = mujoco.MjData(self.model)
 
@@ -66,14 +78,27 @@ class SimArm:
             self.model, mujoco.mjtObj.mjOBJ_SENSOR, 'ft_torque', 'sensor')
         self._ft_torque_adr = int(self.model.sensor_adr[ft_torque_id])
 
-        # The tool/workpiece contact: the two geoms, and the explicit pair that owns its
-        # solver parameters (geom-level solref would be mixed between the two geoms).
-        self._bar_geom = _require_id(
-            self.model, mujoco.mjtObj.mjOBJ_GEOM, 'handle_bar', 'geom')
-        self._block_geom = _require_id(
-            self.model, mujoco.mjtObj.mjOBJ_GEOM, 'block_top', 'geom')
-        self._bar_block_pair = _require_id(
-            self.model, mujoco.mjtObj.mjOBJ_PAIR, 'bar_block', 'contact pair')
+        if contact == CONTACT_WIPE:
+            # The tool/workpiece contact: the two geoms, and the explicit pair that owns its
+            # solver parameters (geom-level solref would be mixed between the two geoms).
+            self._bar_geom = _require_id(
+                self.model, mujoco.mjtObj.mjOBJ_GEOM, 'handle_bar', 'geom')
+            self._block_geom = _require_id(
+                self.model, mujoco.mjtObj.mjOBJ_GEOM, 'block_top', 'geom')
+            self._bar_block_pair = _require_id(
+                self.model, mujoco.mjtObj.mjOBJ_PAIR, 'bar_block', 'contact pair')
+            self._tool_geoms = {self._bar_geom}
+            self._work_geoms = {self._block_geom}
+        else:
+            # Contacts are generated dynamically between the geoms, so their solver parameters
+            # live on the geoms. Every plug_* and sock_* geom carries the same solref, so the
+            # mix of the two sides is that same value.
+            names = [self.model.geom(i).name for i in range(self.model.ngeom)]
+            self._tool_geoms = {i for i, n in enumerate(names) if n.startswith('plug_')}
+            self._work_geoms = {i for i, n in enumerate(names) if n.startswith('sock_')}
+            if not self._tool_geoms or not self._work_geoms:
+                raise RuntimeError("SimArm: no plug_* or no sock_* geoms in the model")
+            self._contact_geoms = np.array(sorted(self._tool_geoms | self._work_geoms))
 
     def seed(self, q_rad):
         """Place the arm at q_rad [rad] at rest, with the servo targets on the same pose."""
@@ -146,24 +171,40 @@ class SimArm:
         return q_rad, np.array(w.force), np.array(w.torque)
 
     def tool_gravity_params(self):
-        """(mass [kg], CoG [m], g [m/s^2]) of body `tool`, as a GravityCompensator takes them.
+        """(mass [kg], CoG [m], g [m/s^2]) of body `tool` and all its descendants, as a
+        GravityCompensator takes them.
 
-        The CoG is measured from ft_site's origin, in body `tool`'s axes, which are the
-        computeFK TOOL axes. The mass is the body's own; raises if `tool` carries child bodies,
-        since the sensor would then also read their weight. g is the magnitude of the model's
-        gravity, which must point along world -z.
+        The force sensor reads the weight of everything distal to it, so the load is the
+        whole subtree rooted at `tool`. The CoG is measured from ft_site's origin, in body
+        `tool`'s axes, which are the computeFK TOOL axes. Raises if a descendant has a joint,
+        since its CoG would then move relative to the sensor. g is the magnitude of the
+        model's gravity, which must point along world -z.
         """
         tool = self.model.body('tool')
         site = self.model.site('ft_site')
         if int(site.bodyid[0]) != tool.id:
             raise RuntimeError("SimArm: ft_site is not owned by body 'tool'")
-        mass = float(tool.mass[0])
-        if float(self.model.body_subtreemass[tool.id]) != mass:
-            raise RuntimeError("SimArm: body 'tool' has child bodies; their weight is not modelled")
+        for b in range(tool.id + 1, self.model.nbody):
+            p = b
+            while p > tool.id:
+                p = int(self.model.body_parentid[p])
+            if p == tool.id and int(self.model.body_jntnum[b]) > 0:
+                raise RuntimeError(f"SimArm: body '{self.model.body(b).name}' below 'tool' has "
+                                   'a joint; the tool load is not rigid')
         gx, gy, gz = self.model.opt.gravity
         if gx != 0.0 or gy != 0.0 or not gz < 0.0:
             raise RuntimeError(f'SimArm: gravity {self.model.opt.gravity} is not along world -z')
-        cog = np.array(tool.ipos) - np.array(site.pos)
+
+        # Subtree centre of mass in world, from a scratch MjData so self.data is untouched,
+        # then expressed in body `tool`'s frame.
+        scratch = mujoco.MjData(self.model)
+        scratch.qpos[:] = self.data.qpos
+        mujoco.mj_kinematics(self.model, scratch)
+        mujoco.mj_comPos(self.model, scratch)
+        R_world_tool = scratch.xmat[tool.id].reshape(3, 3)
+        com_tool = R_world_tool.T @ (scratch.subtree_com[tool.id] - scratch.xpos[tool.id])
+        mass = float(self.model.body_subtreemass[tool.id])
+        cog = com_tool - np.array(site.pos)
         return mass, cog, float(-gz)
 
     def qvel_norm(self):
@@ -171,7 +212,10 @@ class SimArm:
         return float(np.linalg.norm(self.data.qvel[self._dof_adr]))
 
     def contact_summary(self):
-        """Tool bar <-> block contacts: (count, summed normal force [N], deepest penetration [m]).
+        """Tool <-> workpiece contacts: (count, summed normal force [N], deepest penetration [m]).
+
+        The tool and workpiece are the bar and the block, or the plug and the socket, as
+        selected by the contact mode.
 
         Penetration is positive when the geoms overlap. The contacts and their forces are
         from the last mj_step's collision and solve, the same instant as the sensordata the
@@ -184,8 +228,8 @@ class SimArm:
         for i in range(self.data.ncon):
             c = self.data.contact[i]
             g0, g1 = int(c.geom[0]), int(c.geom[1])
-            if not ((g0 == self._bar_geom and g1 == self._block_geom) or
-                    (g0 == self._block_geom and g1 == self._bar_geom)):
+            if not ((g0 in self._tool_geoms and g1 in self._work_geoms) or
+                    (g0 in self._work_geoms and g1 in self._tool_geoms)):
                 continue
             mujoco.mj_contactForce(self.model, self.data, i, f)
             normal_sum_n += float(f[0])
@@ -194,12 +238,26 @@ class SimArm:
         return n_contacts, normal_sum_n, penetration_m
 
     def contact_solref(self):
-        """(stiffness, damping) of the bar_block pair, both positive, in solref's direct form."""
-        k, b = self.model.pair_solref[self._bar_block_pair]
+        """(stiffness, damping) of the bar_block pair, both positive, in solref's direct form.
+
+        In plug mode, the solref every plug_* and sock_* geom carries, negated the same way, so
+        it is positive once set_contact_solref() has written the direct form and negative while
+        the model's (timeconst, dampratio) form is still in place. Raises if the geoms disagree.
+        """
+        if self.contact_mode == CONTACT_WIPE:
+            k, b = self.model.pair_solref[self._bar_block_pair]
+            return -float(k), -float(b)
+        refs = np.unique(self.model.geom_solref[self._contact_geoms], axis=0)
+        if len(refs) != 1:
+            raise RuntimeError(f'SimArm: plug and socket geoms carry {len(refs)} different solrefs')
+        k, b = refs[0]
         return -float(k), -float(b)
 
     def set_contact_solref(self, stiffness, damping):
         """Write the bar_block pair's solref as (-stiffness, -damping), MuJoCo's direct form.
+
+        In plug mode, write it on every plug_* and sock_* geom instead; the two sides then
+        carry the same value, so the contact uses it unmixed.
 
         These are the solver's reference-acceleration coefficients, not a spring constant in
         N/m: what a press actually sees also depends on solimp and on the arm's compliance,
@@ -208,4 +266,7 @@ class SimArm:
         if not (stiffness > 0.0 and damping > 0.0):
             raise ValueError(f'SimArm: solref stiffness and damping must be positive, '
                              f'got {stiffness}, {damping}')
-        self.model.pair_solref[self._bar_block_pair] = [-stiffness, -damping]
+        if self.contact_mode == CONTACT_WIPE:
+            self.model.pair_solref[self._bar_block_pair] = [-stiffness, -damping]
+        else:
+            self.model.geom_solref[self._contact_geoms] = [-stiffness, -damping]
