@@ -92,7 +92,8 @@ foreach(_suffix "" "_pic")
     src/ControlCycle.cpp
     src/ActionSource.cpp
     src/CsvLogger.cpp
-    src/GravityCompensator.cpp)
+    src/GravityCompensator.cpp
+    src/PhaseDetector.cpp)
 
   target_include_directories(${_target} PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -215,6 +216,10 @@ if(BUILD_TESTING)
   # Tool-weight compensation: pure math, no SDK, so it runs in both trees.
   ament_add_gtest(test_gravity_compensator tests/test_gravity_compensator.cpp)
   target_link_libraries(test_gravity_compensator control_cycle)
+
+  # Insertion phase detector: pure logic, no SDK, so it runs in both trees.
+  ament_add_gtest(test_phase_detector tests/test_phase_detector.cpp)
+  target_link_libraries(test_phase_detector control_cycle)
 
   # Force mailbox: header-only, no ROS, no SDK. With ENABLE_TSAN=ON only this
   # target is built with ThreadSanitizer. Use a separate build tree for it

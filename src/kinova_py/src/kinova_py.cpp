@@ -20,10 +20,12 @@
 #include <pybind11/eigen.h>
 #include <pybind11/stl.h>
 
+#include "kinova_kinematics/KinovaKinematics.hpp"
 #include "kinova_kinematics/SafetyFilter.hpp"
 #include "kinova_lowlevel/ControlCycle.hpp"
 #include "kinova_lowlevel/GravityCompensator.hpp"
 #include "kinova_lowlevel/LoopConstants.hpp"
+#include "kinova_lowlevel/PhaseDetector.hpp"
 #include "kinova_lowlevel/SurfaceTaskSource.hpp"
 #include "kinova_sim/SensorToTool.hpp"
 
@@ -139,6 +141,25 @@ PYBIND11_MODULE(_kinova_py, m)
     m.attr("kDefaultLambda")      = kl::kDefaultLambda;
     m.attr("kDefaultToolOffsetZ") = kl::kDefaultToolOffsetZ;
 
+    // ── KinovaKinematics ─────────────────────────────────────────────────────
+    // The OBS-side calls the observation is built from, so it reads the same
+    // kinematic model the controller runs, never a simulator pose. tool_offset_z
+    // is required here, as with ControlCycle.
+    py::class_<KinovaKinematics>(m, "KinovaKinematics",
+                                 "Gen3 forward kinematics and Jacobian, classical DH, BASE frame.")
+        .def(py::init<double>(), py::arg("tool_offset_z"),
+             "tool_offset_z [m] along the last frame's z, flange to the tip computeFK reports.")
+        .def("computeFK", &KinovaKinematics::computeFK, py::arg("q"),
+             "q [rad], 7 entries -> (4, 4) pose of the tool tip in the BASE frame, translation [m].")
+        .def("getPosition", &KinovaKinematics::getPosition, py::arg("T"),
+             "(4, 4) transform -> (3,) translation [m], in the transform's frame (BASE for computeFK).")
+        .def("getRotation", &KinovaKinematics::getRotation, py::arg("T"),
+             "(4, 4) transform -> (3, 3) rotation; for computeFK, R_base_tool (TOOL axes in BASE coordinates).")
+        .def("computeJacobian", &KinovaKinematics::computeJacobian, py::arg("q"),
+             "q [rad], 7 entries -> (6, 7) geometric Jacobian of the tool tip, BASE frame, forward "
+             "finite difference: rows 0-2 linear [m/rad], rows 3-5 angular [rad/rad].")
+        .def("getToolOffsetZ", &KinovaKinematics::getToolOffsetZ, "[m] as constructed.");
+
     // ── GravityCompensator ───────────────────────────────────────────────────
     // The C++ calls report a refusal as false and leave their output untouched;
     // here a refusal is None, so a caller cannot read a stale wrench as a fresh
@@ -193,6 +214,45 @@ PYBIND11_MODULE(_kinova_py, m)
         .def("mass", &kl::GravityCompensator::mass, "[kg]")
         .def("g", &kl::GravityCompensator::g, "[m/s^2]");
 
+    // ── PhaseDetector ────────────────────────────────────────────────────────
+    // lead_m and seat_m have no C++ default, so the PhaseParams constructor takes
+    // them; every other field starts at its C++ default and is read/write.
+    py::enum_<kl::Phase>(m, "Phase", "Insertion phase; the value is the index in the observation's one-hot.")
+        .value("APPROACH", kl::Phase::APPROACH)
+        .value("CONTACT", kl::Phase::CONTACT)
+        .value("INSERT", kl::Phase::INSERT)
+        .value("SEATED", kl::Phase::SEATED);
+    m.attr("kNumPhases") = kl::kNumPhases;
+
+    py::class_<kl::PhaseParams>(m, "PhaseParams", "PhaseDetector parameters; lengths [m], counts [cycles].")
+        .def(py::init([](double lead_m, double seat_m) { return kl::PhaseParams{lead_m, seat_m}; }),
+             py::arg("lead_m"), py::arg("seat_m"),
+             "lead_m, seat_m [m] per plug; the other fields take their defaults.")
+        .def_readwrite("lead_m", &kl::PhaseParams::lead_m, "[m] longest minus shortest prong, >= 0.")
+        .def_readwrite("seat_m", &kl::PhaseParams::seat_m, "[m] longest prong length.")
+        .def_readwrite("insert_margin_m", &kl::PhaseParams::insert_margin_m, "[m] past lead to enter INSERT.")
+        .def_readwrite("insert_hyst_m", &kl::PhaseParams::insert_hyst_m,
+                       "[m]; INSERT is left below lead + insert_margin - insert_hyst.")
+        .def_readwrite("seat_tol_m", &kl::PhaseParams::seat_tol_m, "[m] short of seat that counts as SEATED.")
+        .def_readwrite("contact_on_cycles", &kl::PhaseParams::contact_on_cycles, "[cycles] APPROACH -> CONTACT.")
+        .def_readwrite("contact_off_cycles", &kl::PhaseParams::contact_off_cycles, "[cycles] CONTACT -> APPROACH.")
+        .def_readwrite("insert_cycles", &kl::PhaseParams::insert_cycles,
+                       "[cycles] CONTACT -> INSERT and INSERT -> CONTACT.")
+        .def_readwrite("seat_cycles", &kl::PhaseParams::seat_cycles, "[cycles] INSERT -> SEATED.");
+
+    py::class_<kl::PhaseDetector>(m, "PhaseDetector",
+                                  "Debounced insertion phase from the contact switch and the insertion depth.")
+        .def(py::init<const kl::PhaseParams&>(), py::arg("params"),
+             "Starts in APPROACH. Raises ValueError on lead < 0, seat <= lead + insert_margin + seat_tol, "
+             "a non-finite value or a cycle count of 0.")
+        .def("update", &kl::PhaseDetector::update, py::arg("in_contact"), py::arg("depth_m"),
+             "One call per 1 kHz cycle. in_contact = ControlCycle's contact switch; depth_m [m] = tool_tip "
+             "along TASK +z from the socket face, positive into the socket. Returns the phase after this cycle.")
+        .def("phase", &kl::PhaseDetector::phase, "Current phase.")
+        .def("contactEnteredThisCycle", &kl::PhaseDetector::contactEnteredThisCycle,
+             "True only on the cycle CONTACT is entered from APPROACH (the task-frame freeze); "
+             "never on INSERT -> CONTACT.");
+
     // ── Action sources ───────────────────────────────────────────────────────
     // ActionSource is bound without a constructor: it exists so ActionHolder
     // accepts any bound source. Subclassing it in Python would need a pybind11
@@ -240,6 +300,7 @@ PYBIND11_MODULE(_kinova_py, m)
     m.attr("kLoopPeriodUs")       = kl::kLoopPeriodUs;
     m.attr("kDtS")                = kl::kDtS;
     m.attr("kPolicyPeriodCycles") = kl::kPolicyPeriodCycles;
+    m.attr("kWrenchStackSpacingCycles") = kl::kWrenchStackSpacingCycles;
     m.attr("kGapAbortDeg")        = kl::kGapAbortDeg;
     m.attr("kHoldAbortCycles")    = kl::kHoldAbortCycles;
     m.attr("kForceOverloadN")     = kl::kForceOverloadN;

@@ -14,9 +14,11 @@ object code runs whether the caller is the arm's loop or a Python simulation.
 | `InterventionCounter` | `InterventionCounter` | read-only counts |
 | `ControlCycle` | `kinova_lowlevel::ControlCycle` | radians in, radians out; f_tool [N] computeFK TOOL frame |
 | `ControlCycle.setReflexGains(kp, ki)` | `kinova_lowlevel::ControlCycle::setReflexGains` | kp [m/s per N], ki [m/s per N.s]; rebuilds the reflex, so its integral restarts at zero |
-| `kDtS`, `kLoopPeriodUs`, `kPolicyPeriodCycles`, `kGapAbortDeg`, `kHoldAbortCycles`, `kForceOverloadN`, `gateTangentialChannels`, `overloadTripped` | `kinova_lowlevel/LoopConstants.hpp` | as in the header |
+| `kDtS`, `kLoopPeriodUs`, `kPolicyPeriodCycles`, `kWrenchStackSpacingCycles`, `kGapAbortDeg`, `kHoldAbortCycles`, `kForceOverloadN`, `gateTangentialChannels`, `overloadTripped` | `kinova_lowlevel/LoopConstants.hpp` | as in the header |
 | `ToolWrench`, `sensorToTool` | `kinova_sim/SensorToTool.hpp` | site axes in, TOOL frame out |
 | `GravityCompensator` | `kinova_lowlevel::GravityCompensator` | wrenches (6,) [N, N.m] TOOL frame; R (3, 3); q [rad]; `tare`/`tareAt` return the bias, `compensate`/`compensateAt` the corrected wrench, both None when refused; bad constructor parameters raise ValueError; `g` has no default |
+| `Phase`, `kNumPhases`, `PhaseParams`, `PhaseDetector` | `kinova_lowlevel/PhaseDetector.hpp` | `Phase` values 0–3 = one-hot index; `PhaseParams(lead_m, seat_m)` [m], other fields read/write at their C++ defaults; `update(in_contact, depth_m)` once per cycle, depth [m] along TASK +z from the socket face, positive into the socket; `contactEnteredThisCycle()` true only on APPROACH → CONTACT; bad parameters raise ValueError |
+| `KinovaKinematics` | `KinovaKinematics` | `KinovaKinematics(tool_offset_z)` [m], no default; `computeFK(q)` (4, 4) tool-tip pose, BASE, [m]; `getPosition(T)` (3,) [m]; `getRotation(T)` (3, 3), R_base_tool for computeFK; `computeJacobian(q)` (6, 7) BASE, rows 0–2 [m/rad], 3–5 [rad/rad]; q [rad] |
 | `kDefaultLambda`, `kDefaultToolOffsetZ` | `kinova_lowlevel/ControlCycle.hpp` | ControlCycle's defaults; tool offset [m] |
 | `ActionSource` | `kinova_lowlevel::ActionSource` | `at(t)`, t [s]; base class only, no constructor |
 | `SurfaceTaskProfile` | `kinova_lowlevel::SurfaceTaskProfile` | all fields read/write; N, s, m |
