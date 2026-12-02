@@ -1,0 +1,18 @@
+Run 2026-10-19_hw_wipe_rigid: 60000 cycles
+  f_des values [N]: 0, 5
+  missed deadlines (replayed): 2
+  Refresh() round trip (work_dt) p50 / p99.9: 297 / 767 us
+  own compute (e2e - work_dt) p50 / p99.9: 10.1 / 86.2 us
+  cycle_dt p50 / p99.9: 1000 / 1140 us
+  force age p50 / p99.9 / max: 469 / 1169 / 1328 us
+  HOLD cycles: 0, position-refused cycles: 0, max gap 0.029 deg
+  cycles in contact: 45294
+  first contact: cycle 8938 (8.938 s)
+  max f_n after first contact: 6.583 N
+  |F_xy| (tool x/y) in contact p50 / max: 0.67 / 1.62 N
+  task normal off tool z in contact, max: 0.72 deg (every 100th contact cycle)
+  settled (f_n >= 4.9 N -> end): cycles 9854-59999 (50.1 s): f_n mean 4.316 std 1.582 min 0.223 max 6.583 N, in contact 88.50 %
+  last 10 s: cycles 50000-59999 (10.0 s): f_n mean 1.682 std 1.771 min 0.223 max 5.234 N, in contact 42.32 %
+    1 s means [N]: 4.91 4.97 2.35 0.61 0.66 0.80 0.69 0.60 0.59 0.64; linear slope -0.4692 N/s
+  tangential: cycles 12012-49510 (37.5 s): f_n mean 4.976 std 0.443 min 3.713 max 6.583 N, in contact 100.00 %
+    max |command| in window: vx 0.005027 vy 0 wx 0 wy 0 wz 0

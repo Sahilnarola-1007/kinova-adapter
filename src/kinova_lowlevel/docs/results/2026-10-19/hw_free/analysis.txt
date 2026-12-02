@@ -1,0 +1,9 @@
+Run 2026-10-19_hw_free: 60000 cycles
+  f_des values [N]: 0
+  missed deadlines (replayed): 11
+  Refresh() round trip (work_dt) p50 / p99.9: 295 / 832 us
+  own compute (e2e - work_dt) p50 / p99.9: 11.0 / 69.7 us
+  cycle_dt p50 / p99.9: 1000 / 1221 us
+  force age p50 / p99.9 / max: 634 / 1112 / 1934 us
+  HOLD cycles: 0, position-refused cycles: 0, max gap 0.146 deg
+  cycles in contact: 0

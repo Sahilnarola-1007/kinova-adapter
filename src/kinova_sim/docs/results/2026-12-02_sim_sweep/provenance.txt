@@ -1,0 +1,30 @@
+commit            02b2bc9a3c1d8cea9ca444104d7a7c8179c9e77d  (Add procedural plugs and sockets and a per-episode insertion scene)
+sweep script      src/kinova_py/scripts/sweep_robustness.py sha256 294f3a5a412ed758b4a13603b299dac57c22960a984c3f8de4e8e671c99d16d4
+                  uncommitted diff against HEAD: 272 lines, sha256 89f6fe8fb815d40ab90e25d331798569cfa1a7d8bdbe026000924ee15812643d, saved as sweep_robustness.diff
+binding           install/kinova_py/lib/python3.12/site-packages/kinova_py/__init__.py
+kDefaultLambda    0.01
+kForceOverloadN   40.0 N
+kPolicyPeriodCycles 33
+kDtS              0.001 s
+
+Gravity compensation per cell (from each cell's stdout.txt):
+  k_0.5_kp_0.0001    mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_0.5_kp_0.0003    mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_0.5_kp_0.0005    mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_0.5_kp_0.001     mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_0.5_kp_0.003     mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_20_kp_0.0001     mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_20_kp_0.0003     mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_20_kp_0.0005     mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_20_kp_0.001      mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_20_kp_0.003      mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_2_kp_0.0001      mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_2_kp_0.0003      mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_2_kp_0.0005      mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_2_kp_0.001       mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_2_kp_0.003       mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_7.5_kp_0.0001    mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_7.5_kp_0.0003    mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_7.5_kp_0.0005    mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_7.5_kp_0.001     mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m
+  k_7.5_kp_0.003     mass 0.1 kg, CoG [-2.87314e-18 -3.90313e-17 0.0445] m, g 9.81 m/s^2; bias force [0.00000 0.00000 -0.00000] N, torque [-0.000000 0.000000 -0.000000] N.m

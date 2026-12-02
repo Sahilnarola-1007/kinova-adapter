@@ -1,0 +1,38 @@
+step1_loop: HARDWARE build, mode hold
+Free-space force check: mean f_n = -0.171302 N
+Task frame (columns = task x, y, z in base axes):
+  [1 0 0]
+  [0 -1 0]
+  [0 0 -1]
+Starting 60000 cycles (~60 s), policy period 77 cycles (12.987 Hz)
+
+[cycle 0] gap=0.000297502 deg  w=0.0714652  refused=0x0  work=542.635 us
+[cycle 10000] gap=0.00725755 deg  w=0.070662  refused=0x0  work=294.434 us
+[cycle 20000] gap=0.00746461 deg  w=0.0699964  refused=0x0  work=377.494 us
+[cycle 30000] gap=0.00639316 deg  w=0.0694981  refused=0x0  work=260.572 us
+[cycle 40000] gap=0.00415813 deg  w=0.0693662  refused=0x0  work=368.922 us
+[cycle 50000] gap=0.00792831 deg  w=0.0693379  refused=0x0  work=247.971 us
+
+========== RUN SUMMARY ==========
+  Cycles run:            60000
+  Missed deadlines:      0
+  HOLD cycles:           0
+  Longest HOLD run:      0  (abort threshold 64)
+  Pos-refused cycles:    0  (joints mask 0x0)
+  Aborted:               no
+  work_dt  p50 / p99.9:  281.101 / 751.104 us
+  e2e      p50 / p99.9:  289.333 / 771.941 us
+  cycle_dt p50 / p99.9:  999.96 / 1081.18 us
+  w        min / p50:    0.0693232 / 0.0694973
+  Force samples recv:    60851
+  Cycles with new force: 57599 of 60000
+  force age p50 / p99.9: 488.615 / 1101.76 us
+  Stale-force cycles:    0  (limit 20000 us)
+  Mode:                  hold
+  Cycles in contact:     29352
+  f_n in contact min / p50 / max: 0.742354 / 4.52 / 5.18073 N
+  Overload unload:       no
+  Interventions:         force 0, v_tan 0, omega 0, workspace 0, joint vel 0, joint pos 0, non-finite 0
+=================================
+CsvLogger: wrote 60000 rows to step1_loop.csv
+Clean shutdown.

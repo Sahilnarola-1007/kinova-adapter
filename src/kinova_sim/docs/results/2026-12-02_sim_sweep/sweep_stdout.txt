@@ -1,0 +1,295 @@
+ran k_0.5_kp_0.0001: CONVERGED
+ran k_0.5_kp_0.0003: CONVERGED
+ran k_0.5_kp_0.0005: CONVERGED
+ran k_0.5_kp_0.001: CONVERGED
+ran k_0.5_kp_0.003: CONVERGED
+ran k_2_kp_0.0001: CONVERGED
+ran k_2_kp_0.0003: CONVERGED
+ran k_2_kp_0.0005: CONVERGED
+ran k_2_kp_0.001: CONVERGED
+ran k_2_kp_0.003: CONVERGED
+ran k_7.5_kp_0.0001: CONVERGED
+ran k_7.5_kp_0.0003: CONVERGED
+ran k_7.5_kp_0.0005: CONVERGED
+ran k_7.5_kp_0.001: CONVERGED
+ran k_7.5_kp_0.003: CONVERGED
+ran k_20_kp_0.0001: CONVERGED
+ran k_20_kp_0.0003: CONVERGED
+ran k_20_kp_0.0005: CONVERGED
+ran k_20_kp_0.001: CONVERGED
+ran k_20_kp_0.003: CONVERGED
+
+── k_0.5_kp_0.0001  solref k 0.5, kp 0.0001, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 144.045 s
+  first within 0.1 N of f_des: 142.044 s after contact; peak f_n after contact 4.9985 N
+  window 2 s: f_n mean 4.9074 / std 0.0014 / min 4.9050 / max 4.9098 N, slope +0.0024 N/s, flips 0
+  achieved stiffness 0.335 N/mm (calibration 0.395)
+  fitted tau 38.0944 s (f_inf 4.9889 N, A 3.9217 N)
+  contact t 2.935, unloadStart t 307.435, peak |f_n| 4.9985 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 3.327 s: 1 -> 2
+
+── k_0.5_kp_0.0003  solref k 0.5, kp 0.0003, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 82.610 s
+  first within 0.1 N of f_des: 60.553 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9717 / std 0.0009 / min 4.9701 / max 4.9732 N, slope +0.0015 N/s, flips 0
+  achieved stiffness 0.335 N/mm (calibration 0.395)
+  fitted tau 16.7407 s (f_inf 4.9734 N, A 2.9010 N)
+  contact t 2.935, unloadStart t 307.435, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 3.272 s: 1 -> 2
+
+── k_0.5_kp_0.0005  solref k 0.5, kp 0.0005, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 68.028 s
+  first within 0.1 N of f_des: 43.234 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9838 / std 0.0007 / min 4.9826 / max 4.9849 N, slope +0.0011 N/s, flips 0
+  achieved stiffness 0.335 N/mm (calibration 0.395)
+  fitted tau 12.4623 s (f_inf 4.9730 N, A 2.2948 N)
+  contact t 2.935, unloadStart t 307.435, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 3.231 s: 1 -> 2
+
+── k_0.5_kp_0.001  solref k 0.5, kp 0.001, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 56.340 s
+  first within 0.1 N of f_des: 28.777 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9924 / std 0.0004 / min 4.9916 / max 4.9930 N, slope +0.0007 N/s, flips 0
+  achieved stiffness 0.335 N/mm (calibration 0.395)
+  fitted tau 9.1482 s (f_inf 4.9769 N, A 1.5189 N)
+  contact t 2.935, unloadStart t 307.435, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 3.190 s: 1 -> 2
+
+── k_0.5_kp_0.003  solref k 0.5, kp 0.003, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 48.104 s
+  first within 0.1 N of f_des: 15.248 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9976 / std 0.0002 / min 4.9973 / max 4.9979 N, slope +0.0003 N/s, flips 0
+  achieved stiffness 0.335 N/mm (calibration 0.395)
+  fitted tau 6.8076 s (f_inf 4.9874 N, A 0.6539 N)
+  contact t 2.935, unloadStart t 307.435, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 3.148 s: 1 -> 2
+
+── k_2_kp_0.0001  solref k 2, kp 0.0001, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 51.071 s
+  first within 0.1 N of f_des: 44.172 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9469 / std 0.0025 / min 4.9425 / max 4.9510 N, slope +0.0043 N/s, flips 0
+  achieved stiffness 1.265 N/mm (calibration 1.288)
+  fitted tau 10.7786 s (f_inf 4.9401 N, A 3.7754 N)
+  contact t 2.87, unloadStart t 307.37, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 4.141 s: 1 -> 2
+
+── k_2_kp_0.0003  solref k 2, kp 0.0003, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 29.586 s
+  first within 0.1 N of f_des: 20.204 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9786 / std 0.0018 / min 4.9752 / max 4.9816 N, slope +0.0032 N/s, flips 0
+  achieved stiffness 1.267 N/mm (calibration 1.288)
+  fitted tau 4.3098 s (f_inf 4.9147 N, A 2.7657 N)
+  contact t 2.87, unloadStart t 307.37, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 3.562 s: 1 -> 2
+
+── k_2_kp_0.0005  solref k 2, kp 0.0005, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 25.848 s
+  first within 0.1 N of f_des: 14.817 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9882 / std 0.0012 / min 4.9860 / max 4.9902 N, slope +0.0021 N/s, flips 0
+  achieved stiffness 1.267 N/mm (calibration 1.288)
+  fitted tau 2.8431 s (f_inf 4.9190 N, A 2.2959 N)
+  contact t 2.87, unloadStart t 307.37, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 3.430 s: 1 -> 2
+
+── k_2_kp_0.001  solref k 2, kp 0.001, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 22.946 s
+  first within 0.1 N of f_des: 9.883 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9946 / std 0.0006 / min 4.9934 / max 4.9957 N, slope +0.0011 N/s, flips 0
+  achieved stiffness 1.267 N/mm (calibration 1.288)
+  fitted tau 1.4085 s (f_inf 4.9276 N, A 1.8404 N)
+  contact t 2.87, unloadStart t 307.37, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 3.318 s: 1 -> 2
+
+── k_2_kp_0.003  solref k 2, kp 0.003, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 20.969 s
+  first within 0.1 N of f_des: 4.402 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9983 / std 0.0002 / min 4.9979 / max 4.9987 N, slope +0.0004 N/s, flips 0
+  achieved stiffness 1.266 N/mm (calibration 1.288)
+  fitted tau 0.0908 s (f_inf 4.9480 N, A 2.9922 N)
+  contact t 2.87, unloadStart t 307.37, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 3.228 s: 1 -> 2
+
+── k_7.5_kp_0.0001  solref k 7.5, kp 0.0001, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 25.613 s
+  first within 0.1 N of f_des: 17.656 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9831 / std 0.0019 / min 4.9795 / max 4.9863 N, slope +0.0034 N/s, flips 0
+  achieved stiffness 3.939 N/mm (calibration 3.935)
+  fitted tau 4.4748 s (f_inf 4.9787 N, A 3.8982 N)
+  contact t 2.831, unloadStart t 307.331, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 5.234 s: 1 -> 2
+
+── k_7.5_kp_0.0003  solref k 7.5, kp 0.0003, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 14.713 s
+  first within 0.1 N of f_des: 8.068 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9926 / std 0.0015 / min 4.9898 / max 4.9948 N, slope +0.0025 N/s, flips 0
+  achieved stiffness 3.945 N/mm (calibration 3.935)
+  fitted tau 1.6073 s (f_inf 4.9439 N, A 3.1530 N)
+  contact t 2.831, unloadStart t 307.331, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 4.137 s: 1 -> 2
+
+── k_7.5_kp_0.0005  solref k 7.5, kp 0.0005, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 12.099 s
+  first within 0.1 N of f_des: 5.824 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9941 / std 0.0013 / min 4.9915 / max 4.9961 N, slope +0.0023 N/s, flips 0
+  achieved stiffness 3.950 N/mm (calibration 3.935)
+  fitted tau 0.9621 s (f_inf 4.9388 N, A 2.8465 N)
+  contact t 2.831, unloadStart t 307.331, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 3.890 s: 1 -> 2
+
+── k_7.5_kp_0.001  solref k 7.5, kp 0.001, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 10.893 s
+  first within 0.1 N of f_des: 3.658 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9972 / std 0.0007 / min 4.9958 / max 4.9983 N, slope +0.0012 N/s, flips 0
+  achieved stiffness 3.951 N/mm (calibration 3.935)
+  fitted tau 0.4218 s (f_inf 4.9462 N, A 2.6273 N)
+  contact t 2.831, unloadStart t 307.331, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 3.688 s: 1 -> 2
+
+── k_7.5_kp_0.003  solref k 7.5, kp 0.003, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 10.225 s
+  first within 0.1 N of f_des: 1.087 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9992 / std 0.0002 / min 4.9987 / max 4.9995 N, slope +0.0004 N/s, flips 0
+  achieved stiffness 3.951 N/mm (calibration 3.935)
+  fitted tau 0.0539 s (f_inf 4.9672 N, A 3.6871 N)
+  contact t 2.831, unloadStart t 307.331, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 2 changes:
+    t 2.759 s: 0 -> 1
+    t 3.542 s: 1 -> 2
+
+── k_20_kp_0.0001  solref k 20, kp 0.0001, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 18.617 s
+  first within 0.1 N of f_des: 11.649 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9905 / std 0.0016 / min 4.9875 / max 4.9930 N, slope +0.0028 N/s, flips 0
+  achieved stiffness 7.735 N/mm (calibration 7.732)
+  fitted tau 3.5267 s (f_inf 5.0202 N, A 3.6367 N)
+  contact t 2.81, unloadStart t 307.31, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 3 changes:
+    t 2.759 s: 0 -> 1
+    t 8.457 s: 1 -> 2
+    t 308.414 s: 2 -> 1
+
+── k_20_kp_0.0003  solref k 20, kp 0.0003, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 10.534 s
+  first within 0.1 N of f_des: 4.928 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9953 / std 0.0012 / min 4.9930 / max 4.9970 N, slope +0.0020 N/s, flips 0
+  achieved stiffness 7.740 N/mm (calibration 7.732)
+  fitted tau 1.2236 s (f_inf 4.9667 N, A 3.0297 N)
+  contact t 2.81, unloadStart t 307.31, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 3 changes:
+    t 2.759 s: 0 -> 1
+    t 5.809 s: 1 -> 2
+    t 307.915 s: 2 -> 1
+
+── k_20_kp_0.0005  solref k 20, kp 0.0005, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 8.629 s
+  first within 0.1 N of f_des: 3.364 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9961 / std 0.0010 / min 4.9940 / max 4.9976 N, slope +0.0018 N/s, flips 0
+  achieved stiffness 7.742 N/mm (calibration 7.732)
+  fitted tau 0.6707 s (f_inf 4.9494 N, A 2.8855 N)
+  contact t 2.81, unloadStart t 307.31, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 3 changes:
+    t 2.759 s: 0 -> 1
+    t 5.287 s: 1 -> 2
+    t 307.782 s: 2 -> 1
+
+── k_20_kp_0.001  solref k 20, kp 0.001, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 7.583 s
+  first within 0.1 N of f_des: 2.205 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9978 / std 0.0006 / min 4.9966 / max 4.9987 N, slope +0.0011 N/s, flips 0
+  achieved stiffness 7.744 N/mm (calibration 7.732)
+  fitted tau 0.2087 s (f_inf 4.9430 N, A 3.3011 N)
+  contact t 2.81, unloadStart t 307.31, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 3 changes:
+    t 2.759 s: 0 -> 1
+    t 4.903 s: 1 -> 2
+    t 307.625 s: 2 -> 1
+
+── k_20_kp_0.003  solref k 20, kp 0.003, ki 0 ──  CONVERGED
+  hold 302 s after contact (max_cycles 326500); settle time 7.186 s
+  first within 0.1 N of f_des: 1.073 s after contact; peak f_n after contact 5.0000 N
+  window 2 s: f_n mean 4.9993 / std 0.0002 / min 4.9989 / max 4.9996 N, slope +0.0003 N/s, flips 0
+  achieved stiffness 7.743 N/mm (calibration 7.732)
+  fitted tau 0.0467 s (f_inf 4.9750 N, A 3.8699 N)
+  contact t 2.81, unloadStart t 307.31, peak |f_n| 5.0000 N, aborted no, overload no
+  interventions: force_scaled 0, v_tan_scaled 0, omega_scaled 0, workspace_refused 0, joint_vel_scaled 0, joint_pos_refused 0, non_finite_rejected 0
+  n_contacts min 0 max 2, 3 changes:
+    t 2.759 s: 0 -> 1
+    t 4.653 s: 1 -> 2
+    t 307.475 s: 2 -> 1
+
+VERDICTS (solref k down, reflex kp across)
+ solref k | kp 0.0001         | kp 0.0003         | kp 0.0005         | kp 0.001          | kp 0.003         
+      0.5 | CONVERGED         | CONVERGED         | CONVERGED         | CONVERGED         | CONVERGED        
+        2 | CONVERGED         | CONVERGED         | CONVERGED         | CONVERGED         | CONVERGED        
+      7.5 | CONVERGED         | CONVERGED         | CONVERGED         | CONVERGED         | CONVERGED        
+       20 | CONVERGED         | CONVERGED         | CONVERGED         | CONVERGED         | CONVERGED        
+
+ACHIEVED STIFFNESS over the verdict window
+ solref k | kp 0.0001         | kp 0.0003         | kp 0.0005         | kp 0.001          | kp 0.003         
+      0.5 | 0.335 N/mm        | 0.335 N/mm        | 0.335 N/mm        | 0.335 N/mm        | 0.335 N/mm       
+        2 | 1.265 N/mm        | 1.267 N/mm        | 1.267 N/mm        | 1.267 N/mm        | 1.266 N/mm       
+      7.5 | 3.939 N/mm        | 3.945 N/mm        | 3.950 N/mm        | 3.951 N/mm        | 3.951 N/mm       
+       20 | 7.735 N/mm        | 7.740 N/mm        | 7.742 N/mm        | 7.744 N/mm        | 7.743 N/mm       
+
+SETTLE TIME after first contact
+ solref k | kp 0.0001         | kp 0.0003         | kp 0.0005         | kp 0.001          | kp 0.003         
+      0.5 | 144.045 s         | 82.610 s          | 68.028 s          | 56.340 s          | 48.104 s         
+        2 | 51.071 s          | 29.586 s          | 25.848 s          | 22.946 s          | 20.969 s         
+      7.5 | 25.613 s          | 14.713 s          | 12.099 s          | 10.893 s          | 10.225 s         
+       20 | 18.617 s          | 10.534 s          | 8.629 s           | 7.583 s           | 7.186 s          
+
+Achieved stiffness more than 10 % off the calibration:
+  k_0.5_kp_0.0001: 0.335 vs 0.395 N/mm (-15.1 %)
+  k_0.5_kp_0.0003: 0.335 vs 0.395 N/mm (-15.1 %)
+  k_0.5_kp_0.0005: 0.335 vs 0.395 N/mm (-15.2 %)
+  k_0.5_kp_0.001: 0.335 vs 0.395 N/mm (-15.2 %)
+  k_0.5_kp_0.003: 0.335 vs 0.395 N/mm (-15.2 %)
+
+Sweep folder: 2026-12-02_001618_sim_sweep

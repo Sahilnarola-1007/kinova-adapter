@@ -1,0 +1,16 @@
+Run 2026-10-19_hw_hold_rigid: 60000 cycles
+  f_des values [N]: 5
+  missed deadlines (replayed): 0
+  Refresh() round trip (work_dt) p50 / p99.9: 300 / 771 us
+  own compute (e2e - work_dt) p50 / p99.9: 9.2 / 79.4 us
+  cycle_dt p50 / p99.9: 1000 / 1148 us
+  force age p50 / p99.9 / max: 499 / 1143 / 1291 us
+  HOLD cycles: 0, position-refused cycles: 0, max gap 0.031 deg
+  cycles in contact: 40254
+  first contact: cycle 19746 (19.746 s)
+  max f_n after first contact: 5.403 N
+  |F_xy| (tool x/y) in contact p50 / max: 1.11 / 1.58 N
+  task normal off tool z in contact, max: 0.70 deg (every 100th contact cycle)
+  settled (f_n >= 4.9 N -> end): cycles 20978-59999 (39.0 s): f_n mean 4.999 std 0.128 min 4.384 max 5.403 N, in contact 100.00 %
+  last 10 s: cycles 50000-59999 (10.0 s): f_n mean 5.011 std 0.122 min 4.400 max 5.346 N, in contact 100.00 %
+    1 s means [N]: 5.08 4.98 5.03 4.87 5.05 5.06 5.04 4.95 5.05 5.00; linear slope -0.0009 N/s
