@@ -1,9 +1,10 @@
 <mujoco model="gen3">
   <!-- Copied verbatim from mujoco_menagerie kinova_gen3/gen3.xml @ 6da8b97, then edited in
-       four places only: the joint range on joints 2/4/6 widened past SafetyBounds, the
+       five places only: the joint range on joints 2/4/6 widened past SafetyBounds, the
        control range removed from those three actuators so MuJoCo enforces no limit that the
-       real firmware does not, and one <include> inside bracelet_link that mounts the tool.
-       The 0.001 s timestep is NOT set here — it lives in insertion_scene.xml beside this
+       real firmware does not, one <include> inside bracelet_link that mounts the tool, and
+       one contact exclude between base_link and shoulder_link.
+       The 0.001 s timestep is NOT set here — it lives in wipe_scene.xml beside this
        file, so gen3.xml alone still loads at MuJoCo's 0.002 s default, and it also carries
        the force/torque sensors, so gen3.xml alone has the tool but no sensor output.
        Each edit, its reason and the upstream hashes: PROVENANCE.md. -->
@@ -104,6 +105,13 @@
       </body>
     </body>
   </worldbody>
+
+  <!-- base_link has no joint, so MuJoCo welds it to the world, and the parent-child contact
+       filter does not apply when the parent is the world. Without this exclude the two
+       meshes, which overlap by about 12 mm, stay in permanent contact. -->
+  <contact>
+    <exclude name="base_shoulder" body1="base_link" body2="shoulder_link"/>
+  </contact>
 
   <actuator>
     <position class="large_actuator" name="joint_1" joint="joint_1"/>

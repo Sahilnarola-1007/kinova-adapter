@@ -10,7 +10,7 @@ project(kinova_sim LANGUAGES CXX)
 # hardware/mock only. The tests depend on kinova_lowlevel only for the shared
 # loop constants. USE_KORTEX_MOCK is not read in this file.
 #
-# The package holds the vendored and edited Gen3 model, the insertion scene, the
+# The package holds the vendored and edited Gen3 model, the wipe scene, the
 # ft_site -> f_tool map, and the tests that guard them. Every model edit is
 # recorded in models/gen3/PROVENANCE.md.
 # =============================================================================

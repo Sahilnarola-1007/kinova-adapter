@@ -7,7 +7,7 @@
        ("repeated name 'bracelet_link'"), so a scene-level include cannot put anything under
        bracelet_link. One include line in gen3.xml is the least divergence that still keeps
        the tool out of the vendored robot description. PROVENANCE.md E4.
-       Consequence: the force/torque sensors and the block live in insertion_scene.xml, since
+       Consequence: the force/torque sensors and the block live in wipe_scene.xml, since
        an include at a body position can only carry body-level elements.
 
        FRAME: ft_sensor's own pos/quat below are in BRACELET_LINK's frame and are copied from

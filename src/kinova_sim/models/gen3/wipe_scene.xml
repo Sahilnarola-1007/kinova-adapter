@@ -1,4 +1,4 @@
-<mujoco model="gen3 insertion scene">
+<mujoco model="gen3 wipe scene">
   <!-- Project-authored scene, NOT a Menagerie copy. The statistic/visual/asset blocks and the
        floor and light are taken from mujoco_menagerie kinova_gen3/scene.xml @ 6da8b97; see
        PROVENANCE.md for the attribution and for which files here are vendored.

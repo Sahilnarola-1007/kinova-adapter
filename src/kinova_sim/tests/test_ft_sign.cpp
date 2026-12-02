@@ -70,7 +70,7 @@ constexpr int kPressSettleSteps = 5000;
 // in a transient, so it separates settled from still-moving without being brittle.
 constexpr double kSettledQvel = 1e-3;
 
-// Scene geometry, mirrored from insertion_scene.xml so a drifting model fails here
+// Scene geometry, mirrored from wipe_scene.xml so a drifting model fails here
 // instead of silently changing what every other test in this file measures.
 constexpr double kNominalClearanceM = 0.010;
 constexpr double kClearanceTolM     = 1e-4;
@@ -135,7 +135,7 @@ public:
     Rig()
     {
         const std::string path =
-            std::string(KINOVA_SIM_MODELS_DIR) + "/gen3/insertion_scene.xml";
+            std::string(KINOVA_SIM_MODELS_DIR) + "/gen3/wipe_scene.xml";
 
         char err[1000] = "";
         model_.reset(mj_loadXML(path.c_str(), nullptr, err, sizeof(err)));

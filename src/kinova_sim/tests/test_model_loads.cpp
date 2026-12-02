@@ -7,7 +7,7 @@
 //
 // Which model each test loads is part of what it checks, so every test names
 // its own file. Only the first loads gen3.xml alone, to check the vendored
-// description as copied; the rest load insertion_scene.xml, the model the sim
+// description as copied; the rest load wipe_scene.xml, the model the sim
 // runner steps, so a guard holds for the whole assembled model.
 //
 // Everything is resolved by NAME through mj_name2id, never by index: the joint
@@ -77,14 +77,14 @@ TEST(Gen3Xml, LoadsWithSevenJointsAndActuators)
     EXPECT_EQ(model->nu, kGen3NumJoints);
 }
 
-// ── Load insertion_scene.xml: the model the sim runner actually steps ────────
+// ── Load wipe_scene.xml: the model the sim runner actually steps ────────
 // The scene <include>s gen3.xml, so a joint or actuator guard checked here
 // covers the vendored file too, and additionally catches a scene-level override
 // of a property that only gen3.xml sets today.
 
-TEST(InsertionScene, JointRangesCoverSafetyBounds)
+TEST(WipeScene, JointRangesCoverSafetyBounds)
 {
-    const ModelPtr model = load(modelsDir() + "/gen3/insertion_scene.xml");
+    const ModelPtr model = load(modelsDir() + "/gen3/wipe_scene.xml");
     ASSERT_NE(model, nullptr);
 
     // Single source of truth: the limits the SafetyFilter actually enforces.
@@ -104,9 +104,9 @@ TEST(InsertionScene, JointRangesCoverSafetyBounds)
     }
 }
 
-TEST(InsertionScene, ContinuousJointsAreUnlimited)
+TEST(WipeScene, ContinuousJointsAreUnlimited)
 {
-    const ModelPtr model = load(modelsDir() + "/gen3/insertion_scene.xml");
+    const ModelPtr model = load(modelsDir() + "/gen3/wipe_scene.xml");
     ASSERT_NE(model, nullptr);
 
     for (const char* name : kContinuousJoints) {
@@ -117,9 +117,9 @@ TEST(InsertionScene, ContinuousJointsAreUnlimited)
     }
 }
 
-TEST(InsertionScene, NoActuatorIsCtrlLimited)
+TEST(WipeScene, NoActuatorIsCtrlLimited)
 {
-    const ModelPtr model = load(modelsDir() + "/gen3/insertion_scene.xml");
+    const ModelPtr model = load(modelsDir() + "/gen3/wipe_scene.xml");
     ASSERT_NE(model, nullptr);
 
     // A ctrlrange would clamp q_send inside MuJoCo. The firmware clamps nothing
@@ -132,11 +132,11 @@ TEST(InsertionScene, NoActuatorIsCtrlLimited)
     }
 }
 
-// ── Also insertion_scene.xml: the timestep, which only the scene sets ───────
+// ── Also wipe_scene.xml: the timestep, which only the scene sets ───────
 
-TEST(InsertionScene, TimestepIsOneMillisecond)
+TEST(WipeScene, TimestepIsOneMillisecond)
 {
-    const ModelPtr model = load(modelsDir() + "/gen3/insertion_scene.xml");
+    const ModelPtr model = load(modelsDir() + "/gen3/wipe_scene.xml");
     ASSERT_NE(model, nullptr);
 
     EXPECT_DOUBLE_EQ(model->opt.timestep, kinova_lowlevel::kDtS);

@@ -1,8 +1,8 @@
 # PROVENANCE — Kinova Gen3 MJCF model
 
 The vendored files in this directory came from MuJoCo Menagerie. `gen3.xml` has since been
-edited in four places, recorded under [Edits](#edits); every other vendored file is still
-byte-identical to the source commit. `insertion_scene.xml` and `tool_mae_handle.xml` are
+edited in five places, recorded under [Edits](#edits); every other vendored file is still
+byte-identical to the source commit. `wipe_scene.xml` and `tool_mae_handle.xml` are
 project-authored and are not copies of anything.
 `~/mujoco_menagerie` is read-only reference: edits are made here, to the copies.
 
@@ -15,8 +15,7 @@ project-authored and are not copies of anything.
 | Path in repo | `kinova_gen3/` |
 | Model upstream | Derived by Menagerie from the Kinova `ros_kortex` URDF (`kortex_description/robots/gen3.xacro`) |
 | Copied on | 24 Oct 2026 |
-| Edited on | 25-26 Oct 2026 |
-| Copied into | `ros2_ws/src/kinova_sim/models/gen3/` |
+| Copied into | `kinova_sim/models/gen3/` |
 
 ## License
 
@@ -40,7 +39,7 @@ Menagerie's own requirement for this model is MuJoCo >= 2.3.3, which 3.15.0 sati
 
 | Source path (in repo) | Local path (from `kinova_sim/`) | upstream @ `6da8b97` | current |
 |---|---|---|---|
-| `kinova_gen3/gen3.xml` | `models/gen3/gen3.xml` | `7eb65b8238a649ee3d39d5826f27a091d2e6a6cbb53e179a006b2201dae64438` | `9c738b1330e9e8587ac84536fa287c7dcca2eec3c4f3032db10599faf6f629bf` |
+| `kinova_gen3/gen3.xml` | `models/gen3/gen3.xml` | `7eb65b8238a649ee3d39d5826f27a091d2e6a6cbb53e179a006b2201dae64438` | `5f8a39b9f8ad901a9a86b1ae105f3f56bd12fd91b49a04fac07da6d95846308c` |
 | `kinova_gen3/LICENSE` | `models/gen3/LICENSE` | `50ee431dbfbfcc53d976d3a5a2918e2fff4236f7f3c492d405e98a3f72106736` | unchanged |
 | `kinova_gen3/assets/base_link.stl` | `models/gen3/assets/base_link.stl` | `3e38517e653d58f4160cfdcee34c9dea983d8b3ecb8f2c147444f58235335260` | unchanged |
 | `kinova_gen3/assets/bracelet_no_vision_link.stl` | `models/gen3/assets/bracelet_no_vision_link.stl` | `5b2ec7dafbf6a3c9a2cac717d18132a8a1efd9fcb8f2c40d9c12c8ece7323ec8` | unchanged |
@@ -61,7 +60,7 @@ sha256sum -c SHA256SUMS            # every vendored file as it stands now, gen3.
 
 `SHA256SUMS.upstream` is frozen and must never be regenerated — it is the guard that the
 vendored binaries and the license text were never touched. `SHA256SUMS` is regenerated after
-each intended edit to `gen3.xml`. `insertion_scene.xml` and `tool_mae_handle.xml` are in
+each intended edit to `gen3.xml`. `wipe_scene.xml` and `tool_mae_handle.xml` are in
 neither: they are project-authored, not vendored. **The two hash files are what distinguishes
 vendored from project-authored content in this directory — not the directory itself.**
 
@@ -72,12 +71,12 @@ vendored from project-authored content in this directory — not the directory i
 
 `gen3.png` (1.7 MB preview image), `README.md` and `CHANGELOG.md`.
 
-### `insertion_scene.xml` — attribution and why it sits here
+### `wipe_scene.xml` — attribution and why it sits here
 
 Project-authored, not a copy, so it carries no hash here. Its `statistic`, `visual` and `asset`
 blocks and its floor and light are taken from Menagerie `kinova_gen3/scene.xml` @ `6da8b97`.
 Its project-authored additions are recorded under
-[Project-authored files](#insertion_scenexml--project-authored-additions).
+[Project-authored files](#wipe_scenexml--project-authored-additions).
 
 It sits in this directory rather than in `models/` because it has to. When `<asset>` paths come
 from an *included* file, MuJoCo 3.15.0 resolves them against that file's own directory and does
@@ -102,8 +101,9 @@ Read from the loaded model, not from the XML text. `upstream` is Menagerie at `6
 | `jnt_limited` | `[0,1,0,1,0,1,0]` | unchanged — j1/j3/j5/j7 stay continuous |
 | `actuator_ctrlrange` j2 / j4 / j6 | ±2.2497294 / ±2.5795966 / ±2.0996311 | **removed** (E2) |
 | `actuator_ctrllimited` | `[0,1,0,1,0,1,0]` | **`[0,0,0,0,0,0,0]`** (E2) |
-| `opt.timestep` [s] | 0.002 (MuJoCo default; no `timestep` attribute) | unchanged here — 0.001 is set in `../insertion_scene.xml` (E3) |
+| `opt.timestep` [s] | 0.002 (MuJoCo default; no `timestep` attribute) | unchanged here — 0.001 is set in `../wipe_scene.xml` (E3) |
 | `opt.integrator` | `implicitfast` | unchanged |
+| `nexclude` | 0 | **1** (`base_link` ↔ `shoulder_link`) (E7) |
 
 Unchanged throughout, and not to be treated as tuning knobs — these are Gen3 properties:
 
@@ -119,6 +119,9 @@ Unchanged throughout, and not to be treated as tuning knobs — these are Gen3 p
 - Keyframes `home` and `retract`.
 
 ## Edits
+
+A change to comment text only, such as the scene file named in `gen3.xml`'s header comment,
+is not an edit in this list: it regenerates `SHA256SUMS` and changes no model element.
 
 ### E1 — joint `range` on joints 2 / 4 / 6 widened
 
@@ -166,7 +169,7 @@ feature that won't be applied in low level."
 ### E3 — no timestep edit to this file
 
 `opt.timestep` stays at MuJoCo's 0.002 s default in `gen3.xml`, and the project's 0.001 s is set
-in `insertion_scene.xml` beside it instead. 0.001 s is the control-loop period (`kDtS` in
+in `wipe_scene.xml` beside it instead. 0.001 s is the control-loop period (`kDtS` in
 `kinova_lowlevel`), a property of the harness and not of the arm; keeping it out of the robot
 description lets a second arm be dropped into the same scene for the portability study without
 the rate being copied into its XML. Recorded here because loading `gen3.xml` **alone** therefore
@@ -188,7 +191,7 @@ include cannot mount the tool at all.
 The alternative was to inline the whole tool into this vendored file; one include line is far
 less divergence, and it keeps every project-authored value in `tool_mae_handle.xml`.
 
-Consequence to know: the force/torque sensors and the block are in `insertion_scene.xml`, not
+Consequence to know: the force/torque sensors and the block are in `wipe_scene.xml`, not
 in `tool_mae_handle.xml`, because an include at a body position can only carry body-level
 elements. Loading `gen3.xml` alone therefore gives the arm **with** the tool but **without**
 sensor output, on top of the 0.002 s timestep noted in E3.
@@ -260,6 +263,29 @@ Verified (`tests/test_ft_sign.md` has the full table): a settled press gives `f_
 pure press cannot test the rotation (it is `Rz`-invariant), so +5 N along tool +x and +y and
 +0.5 N·m about tool +z are tested separately and land within 0.07 %.
 
+### E7 — contact exclude between `base_link` and `shoulder_link`
+
+Added, after `</worldbody>`:
+
+```xml
+<contact>
+  <exclude name="base_shoulder" body1="base_link" body2="shoulder_link"/>
+</contact>
+```
+
+Upstream, the two meshes overlap by 12.045 mm, and MuJoCo keeps them in permanent contact:
+4 points of about 1.79e6 N normal force each, at every pose tried, in both `wipe_scene.xml` and the
+plug scene. MuJoCo filters contacts between a parent and a child body "unless the parent is
+the world body" (MuJoCo documentation, Computation → Collision detection → Filtering), and
+bodies welded together count as one body for that test. `base_link` has no joint, so it is
+welded to the world (`body_weldid = 0`), and the parent of `shoulder_link` is therefore the
+world for the filter. `filterparent` is enabled, so the flag is not the cause.
+
+`<exclude>` names bodies, not geoms ("Collisions between any geom defined in the first body
+and any geom defined in the second body are excluded", XML reference, `contact/exclude`), so
+it removes exactly this pair and nothing else. With it, no contact remains between any two
+bodies of the arm at the settled tool-down pose.
+
 ## Project-authored files
 
 ### `tool_mae_handle.xml` — the tool
@@ -290,7 +316,7 @@ The bar axis is **perpendicular to the wipe**, which is a claim and so was check
 `|y_tool · x_base| = 0.997578`, and the wipe runs along base +x.
 `z_tool · z_base = −0.997567` confirms tool-down.
 
-### `insertion_scene.xml` — project-authored additions
+### `wipe_scene.xml` — project-authored additions
 
 - `<sensor>`: `<force>` and `<torque>` on `ft_site`. They live here rather than in
   `tool_mae_handle.xml` only because of E4's include-position constraint.
@@ -329,8 +355,8 @@ is to be randomised later, never fitted:
   steady-state error, so `tool_tip` sits 4.248 mm below where the commanded pose puts it. That
   is larger than the 10 mm clearance budget suggests, so a "1 mm commanded overlap" is really
   ~5 mm of approach, of which 2.64 mm becomes penetration.
-- Consequently the open-loop press settles at **~18.7 N**, above `f_n_max` (15 N) and past the
-  20 N overload latch. Harmless for a sign and magnitude check, but under closed-loop control it
+- Consequently the open-loop press settles at **~18.7 N**, above `f_n_max` (15 N), though
+  below the 40 N overload latch. Harmless for a sign and magnitude check, but under closed-loop control it
   is the admittance reflex that must regulate this down to the 5 N operating point.
 - **A press needs ~5000 steps to settle, not 500**: measured 24.28 N at 500 against 21.33 N at
   5000, because the contact keeps yielding while the arm settles onto it. Free-space cases

@@ -93,7 +93,7 @@ public:
     bool load(std::string* error_out)
     {
         const std::string path =
-            std::string(KINOVA_SIM_MODELS_DIR) + "/gen3/insertion_scene.xml";
+            std::string(KINOVA_SIM_MODELS_DIR) + "/gen3/wipe_scene.xml";
 
         char error[1024] = "";
         model_.reset(mj_loadXML(path.c_str(), nullptr, error, sizeof(error)));

@@ -14,17 +14,17 @@ the file, so reordering the XML cannot fool a test. Units are radians and second
 
 Which file a test loads matters, so the table names it. Test 1 loads `gen3.xml` on its
 own, because it checks the vendored robot description as copied. Tests 2–5 load
-`insertion_scene.xml`, the model the sim runner steps; the scene `<include>`s `gen3.xml`,
+`wipe_scene.xml`, the model the sim runner steps; the scene `<include>`s `gen3.xml`,
 so those four guards cover the vendored file as well, and would also catch a scene-level
 override of a property only `gen3.xml` sets today.
 
 | # | Test | Loads | One-line summary |
 |---|------|-------|------------------|
 | 1 | `Gen3Xml.LoadsWithSevenJointsAndActuators` | `gen3.xml` | The model opens and has 7 joints and 7 motors |
-| 2 | `Gen3Xml.JointRangesCoverSafetyBounds` | `insertion_scene.xml` | The sim's joint limits sit outside the safety filter's limits |
-| 3 | `Gen3Xml.ContinuousJointsAreUnlimited` | `insertion_scene.xml` | Joints 1, 3, 5, 7 can spin freely, as on the real arm |
-| 4 | `Gen3Xml.NoActuatorIsCtrlLimited` | `insertion_scene.xml` | MuJoCo never silently changes the command we send |
-| 5 | `InsertionScene.TimestepIsOneMillisecond` | `insertion_scene.xml` | The scene steps at 1 ms, matching the 1 kHz control loop |
+| 2 | `WipeScene.JointRangesCoverSafetyBounds` | `wipe_scene.xml` | The sim's joint limits sit outside the safety filter's limits |
+| 3 | `WipeScene.ContinuousJointsAreUnlimited` | `wipe_scene.xml` | Joints 1, 3, 5, 7 can spin freely, as on the real arm |
+| 4 | `WipeScene.NoActuatorIsCtrlLimited` | `wipe_scene.xml` | MuJoCo never silently changes the command we send |
+| 5 | `WipeScene.TimestepIsOneMillisecond` | `wipe_scene.xml` | The scene steps at 1 ms, matching the 1 kHz control loop |
 
 ---
 
@@ -37,7 +37,7 @@ override of a property only `gen3.xml` sets today.
 
 ## 2. JointRangesCoverSafetyBounds — "the sim's wall is behind the filter's wall"
 
-- **Checks:** in `insertion_scene.xml`, for joints 2, 4 and 6 (the only joints with limits),
+- **Checks:** in `wipe_scene.xml`, for joints 2, 4 and 6 (the only joints with limits),
   the simulator's joint range is **at least as wide** as the limits the SafetyFilter
   enforces. The limits are read
   from `SafetyBounds` in `kinova_kinematics`, not typed into the test, so the test follows
@@ -52,7 +52,7 @@ override of a property only `gen3.xml` sets today.
 
 ## 3. ContinuousJointsAreUnlimited — "joints 1, 3, 5, 7 have no limit"
 
-- **Checks:** joints 1, 3, 5 and 7 carry no range in `insertion_scene.xml`.
+- **Checks:** joints 1, 3, 5 and 7 carry no range in `wipe_scene.xml`.
 - **Why:** on the Gen3 these joints rotate continuously. `SafetyBounds` marks them as
   unlimited (±1e9). A limit in the sim would be a constraint the real arm does not have,
   so the sim would behave differently from hardware.
@@ -60,7 +60,7 @@ override of a property only `gen3.xml` sets today.
 
 ## 4. NoActuatorIsCtrlLimited — "MuJoCo does not edit our commands"
 
-- **Checks:** no actuator in `insertion_scene.xml` has a `ctrlrange` (control limit).
+- **Checks:** no actuator in `wipe_scene.xml` has a `ctrlrange` (control limit).
 - **Why:** a `ctrlrange` makes MuJoCo silently clip the target angle we send.
   Two problems follow:
   1. The real arm does not do this in low-level servoing (Kinova support, written answer,
@@ -73,7 +73,7 @@ override of a property only `gen3.xml` sets today.
 
 ## 5. TimestepIsOneMillisecond — "the scene runs at 1 kHz"
 
-- **Checks:** `insertion_scene.xml` (the scene the sim runner will use) has a
+- **Checks:** `wipe_scene.xml` (the scene the sim runner will use) has a
   `timestep` equal to `kDtS`, the control-loop period from `kinova_lowlevel` (0.001 s).
   It also checks that the arm inside the scene still has 7 joints
   and still uses the `implicitfast` integrator.

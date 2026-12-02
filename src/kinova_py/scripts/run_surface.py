@@ -80,7 +80,7 @@ def wrap_diff_deg(d):
 def default_scene_path():
     from ament_index_python.packages import get_package_share_directory
     return os.path.join(get_package_share_directory('kinova_sim'),
-                        'models', 'gen3', 'insertion_scene.xml')
+                        'models', 'gen3', 'wipe_scene.xml')
 
 
 def check_rotation(R):
@@ -152,7 +152,7 @@ def main():
     parser.add_argument('--out-dir', default=None,
                         help=f'directory for log.csv (default {DEFAULT_RUNS_DIR}/<timestamp>_sim_hold)')
     parser.add_argument('--scene', default=None,
-                        help="scene XML (default kinova_sim's installed insertion_scene.xml)")
+                        help="scene XML (default kinova_sim's installed wipe_scene.xml)")
     parser.add_argument('--kp', type=float, default=None,
                         help='reflex kp [m/s per N]; needs --ki (default: the C++ gains, not written)')
     parser.add_argument('--ki', type=float, default=None,

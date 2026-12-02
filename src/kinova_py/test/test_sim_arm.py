@@ -1,6 +1,6 @@
 """SimArm against the C++ measurements of the same scene: the two paths must agree.
 
-The reference values were measured by the C++ force-sign tests on insertion_scene.xml
+The reference values were measured by the C++ force-sign tests on wipe_scene.xml
 at the tool-down hold pose, free space, after the same settle. A difference beyond
 the gates means the Python path holds or reads the arm differently from the C++ one.
 """
@@ -14,7 +14,7 @@ import pytest
 import kinova_py as kp
 from kinova_py.sim_arm import NUM_JOINTS, SETTLED_QVEL, SimArm
 
-SCENE = os.path.join(os.environ['KINOVA_SIM_MODELS_DIR'], 'gen3', 'insertion_scene.xml')
+SCENE = os.path.join(os.environ['KINOVA_SIM_MODELS_DIR'], 'gen3', 'wipe_scene.xml')
 
 # Tool-down hold pose, signed degrees, converted to radians.
 TOOL_DOWN_DEG = [-2.76, 27.05, 179.26, -94.92, 1.03, -54.07, 85.99]

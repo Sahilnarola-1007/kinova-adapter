@@ -34,7 +34,7 @@ trampoline, which is not provided. Use the bound C++ sources.
 
 ## The simulated arm
 
-`kinova_py.sim_arm.SimArm` loads a MuJoCo scene (normally kinova_sim's `insertion_scene.xml`) and
+`kinova_py.sim_arm.SimArm` loads a MuJoCo scene (normally kinova_sim's `wipe_scene.xml`) and
 presents the arm in radians and newtons:
 
 | Call | Does |
@@ -109,7 +109,7 @@ source install/setup.bash
 ```
 
 The default output is `~/kinova_learning/runs/<timestamp>_sim_hold/log.csv`; the default scene is
-kinova_sim's installed `insertion_scene.xml`.
+kinova_sim's installed `wipe_scene.xml`.
 
 | Option | Sets |
 |---|---|

@@ -6,7 +6,7 @@
   <description>
     MuJoCo simulation of the Kinova Gen3 for Block B: the vendored and edited MuJoCo
     Menagerie gen3 model (provenance and every edit in models/gen3/PROVENANCE.md), the
-    insertion scene, the ft_site to f_tool map, and the tests that guard them. MuJoCo
+    wipe scene, the ft_site to f_tool map, and the tests that guard them. MuJoCo
     3.15.0 is pinned and checked at configure time. Neither includes nor links
     kinova_wrapper or the Kortex SDK. The tests depend on kinova_lowlevel only for the
     shared loop constants.
