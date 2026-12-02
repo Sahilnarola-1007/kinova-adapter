@@ -88,7 +88,7 @@ target_link_libraries(_kinova_py PRIVATE
 set_target_properties(_kinova_py PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${_package_build_dir}")
 
-set(_package_py_files __init__.py sim_arm.py plug_socket.py plug_scene.py)
+set(_package_py_files __init__.py sim_arm.py plug_socket.py plug_scene.py insertion_env.py)
 foreach(_py ${_package_py_files})
   configure_file(kinova_py/${_py} "${_package_build_dir}/${_py}" COPYONLY)
 endforeach()
@@ -133,6 +133,14 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_arm_self_contact test/test_arm_self_contact.py
     PYTHON_EXECUTABLE "${Python_EXECUTABLE}"
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/python"
+    ENV PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}/python
+        KINOVA_SIM_MODELS_DIR=${_kinova_sim_models_dir})
+
+  # Twelve full episodes, four of them to the 30 s limit; the default 60 s timeout is too short.
+  ament_add_pytest_test(test_insertion_env test/test_insertion_env.py
+    PYTHON_EXECUTABLE "${Python_EXECUTABLE}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/python"
+    TIMEOUT 900
     ENV PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}/python
         KINOVA_SIM_MODELS_DIR=${_kinova_sim_models_dir})
 
