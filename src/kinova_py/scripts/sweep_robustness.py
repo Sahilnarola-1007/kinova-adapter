@@ -1,30 +1,39 @@
 """Robustness sweep: does the adapter hold the commanded force across contact stiffness and reflex gain?
 
 Runs run_surface.py once per (solref stiffness, reflex kp) cell, ki = 0, no wipe window, and
-classifies each cell from the last VERDICT_WINDOW_S before unloadStart:
+holds the force for SETTLE_CAP_S + VERDICT_WINDOW_S after first contact.
 
-  UNSTABLE          abort, overload latch, any NaN, peak |f_n| over the WHOLE run above
-                    UNSTABLE_PEAK_N, window std above UNSTABLE_STD_N, or more than
-                    UNSTABLE_FLIPS sign changes of df/dt in the window
-  CONVERGED         |mean - f_des| <= CONVERGED_TOL_N and std <= CONVERGED_STD_N
-  DID NOT CONVERGE  neither of the above, and |slope| > DRIFT_SLOPE_N_PER_S pointing toward f_des
-  STUCK             everything else: flat, at the wrong value
+Settling. The settle instant t_s is the first time, at least SETTLE_WINDOW_S after first
+contact, at which the window [t_s - SETTLE_WINDOW_S, t_s] has a least-squares f_n slope of
+magnitude below SETTLE_SLOPE_N_PER_S and a maximum |vz| below SETTLE_VZ_M_PER_S, where vz is
+the reflex's task-z velocity command as logged. If no t_s is found by first contact +
+SETTLE_CAP_S, the cell has not settled. Settle time = t_s - first contact.
 
-The rules are applied in that order. A quantity within NEAR_FRAC of a threshold is reported
-with its side and margin, since a verdict that close is not robust to the threshold choice.
+The verdict window is [t_s, t_s + VERDICT_WINDOW_S]. Each cell is classified in this order:
+
+  1. UNSTABLE          abort, overload latch, any NaN, or peak |f_n| over the WHOLE run above
+                       UNSTABLE_PEAK_N
+  2. not settled:      UNSTABLE if the last VERDICT_WINDOW_S before first contact + SETTLE_CAP_S
+                       has std above UNSTABLE_STD_N or more than UNSTABLE_FLIPS sign changes of
+                       df/dt; otherwise NOT SETTLED, with no further judgement
+  3. settled, from the verdict window:
+     UNSTABLE          window std above UNSTABLE_STD_N, or more than UNSTABLE_FLIPS sign
+                       changes of df/dt in the window
+     CONVERGED         |mean - f_des| <= CONVERGED_TOL_N and std <= CONVERGED_STD_N
+     DID NOT CONVERGE  neither of the above, and |slope| > DRIFT_SLOPE_N_PER_S pointing toward f_des
+     STUCK             everything else: flat, at the wrong value
+
+A quantity within NEAR_FRAC of a threshold is reported with its side and margin, since a
+verdict that close is not robust to the threshold choice.
 
 df/dt sign changes are counted on FLIP_BLOCK_S block means of the logged f_n, with zero
 differences skipped: f_n is logged to 1e-6 N, so a flat hold is mostly exact zeros, and the
 block means keep sample-level numerical noise from reading as chatter.
 
+Also reported per cell: the time from first contact to the first sample with
+|f_n - f_des| <= WITHIN_TOL_N, and the peak f_n between first contact and unloadStart.
 unloadStart comes from the source's schedule (first contact + settle_s + hold_after_s, as
-written by run_surface.py), not from the logged f_des, which changes up to one policy period
-later.
-
-The hold window is sized from a predicted time constant of the reflex loop,
-tau = 1 / (kp * k_eff) with 1/k_eff = 1/k_contact + 1/K_ARM_N_PER_M, and settle_s =
-clamp(SETTLE_PER_TAU * tau, SETTLE_MIN_S, SETTLE_MAX_S). The prediction only sizes the window;
-nothing is judged against it.
+written by run_surface.py).
 
 Achieved stiffness is mean f_n / mean penetration over the verdict window. With more than one
 contact point it is an EFFECTIVE stiffness of the whole contact patch.
@@ -49,21 +58,20 @@ from plot_run import fit_exp_rise
 from run_surface import AFTER_UNLOAD_S, DEFAULT_RUNS_DIR, NO_CONTACT_S
 
 # Grid. Each solref stiffness (direct form) carries the contact stiffness it achieves at the
-# 5 N hold, as measured by calibrate_contact.py [N/m]; that value sizes the window and is
-# the reference for the stiffness-shift check.
+# 5 N hold, as measured by calibrate_contact.py [N/m]; that value is the reference for the
+# stiffness-shift check.
 SOLREF_GRID = [(0.5, 395.0), (2.0, 1288.0), (7.5, 3935.0), (20.0, 7732.0)]
 KP_GRID = [0.0001, 0.0003, 0.001, 0.003]     # [m/s per N]
 KI = 0.0                                     # [m/s per N.s], passed explicitly to every cell
 
-# Arm stiffness along the press direction [N/m]. An estimate derived from the settled press,
-# not measured at the hold; it only sizes the window.
-K_ARM_N_PER_M = 7170.0
-SETTLE_PER_TAU = 8.0
-SETTLE_MIN_S = 20.0
-SETTLE_MAX_S = 120.0
-RUN_MARGIN_S = 5.0          # [s] on top of the longest a cell can need, for --max-cycles
+SETTLE_WINDOW_S = 2.0         # [s] sliding window of the settle test
+SETTLE_SLOPE_N_PER_S = 0.005  # |f_n slope| below this ...
+SETTLE_VZ_M_PER_S = 1e-5      # ... and max |vz| below this (0.01 mm/s) = settled
+SETTLE_CAP_S = 300.0          # [s] after first contact; no settle by then = NOT SETTLED
+WITHIN_TOL_N = 0.1            # [N] band for the time-to-within report
+RUN_MARGIN_S = 5.0            # [s] on top of the longest a cell can need, for --max-cycles
 
-VERDICT_WINDOW_S = 2.0      # [s] before unloadStart
+VERDICT_WINDOW_S = 2.0      # [s] from the settle instant
 FLIP_BLOCK_S = 0.05         # [s] block length for the df/dt sign changes
 
 UNSTABLE_PEAK_N = 15.0
@@ -78,13 +86,31 @@ STIFFNESS_SHIFT_FRAC = 0.10 # report achieved stiffness more than 10 % off the c
 CHANGES_PRINTED = 20        # n_contacts changes printed per cell; all of them go to the JSON
 
 
-def predicted_tau(kp_gain, k_contact):
-    k_eff = 1.0 / (1.0 / k_contact + 1.0 / K_ARM_N_PER_M)
-    return 1.0 / (kp_gain * k_eff)
+def settle_index(f_n, vz, i_contact, i_cap, n, dt):
+    """Index i of the settle instant, or None.
 
-
-def settle_for(tau):
-    return min(max(SETTLE_PER_TAU * tau, SETTLE_MIN_S), SETTLE_MAX_S)
+    i is the first sample in [i_contact + n - 1, i_cap] whose trailing window of n samples,
+    [i - n + 1, i], starts no earlier than first contact and has a least-squares f_n slope of
+    magnitude below SETTLE_SLOPE_N_PER_S and max |vz| below SETTLE_VZ_M_PER_S. The slope of
+    every window comes from running sums, in sample units, then divided by dt.
+    """
+    first = i_contact + n - 1
+    if i_cap < first:
+        return None
+    f = f_n[i_contact:i_cap + 1].astype(float)
+    j = np.arange(len(f), dtype=float)
+    cs_f = np.concatenate([[0.0], np.cumsum(f)])
+    cs_jf = np.concatenate([[0.0], np.cumsum(j * f)])
+    a = np.arange(len(f) - n + 1)                     # window start, local index
+    s_f = cs_f[a + n] - cs_f[a]
+    s_xf = (cs_jf[a + n] - cs_jf[a]) - a * s_f        # x = 0 .. n-1 inside each window
+    s_x = n * (n - 1) / 2.0
+    s_xx = (n - 1) * n * (2 * n - 1) / 6.0
+    slope = (n * s_xf - s_x * s_f) / (n * s_xx - s_x * s_x) / dt
+    vz_max = np.lib.stride_tricks.sliding_window_view(
+        np.abs(vz[i_contact:i_cap + 1].astype(float)), n).max(axis=1)
+    ok = np.flatnonzero((np.abs(slope) < SETTLE_SLOPE_N_PER_S) & (vz_max < SETTLE_VZ_M_PER_S))
+    return None if ok.size == 0 else int(i_contact + ok[0] + n - 1)
 
 
 def sign_flips(t, f, block_s):
@@ -128,9 +154,21 @@ def classify(m, f_des):
     return 'STUCK', notes
 
 
+def window_metrics(t, f_n, pen_m, w):
+    """f_n statistics over the samples selected by mask w."""
+    tw, fw, pw = t[w], f_n[w], pen_m[w]
+    pen = pw > 0.0
+    return {'mean': float(fw.mean()), 'std': float(fw.std()),
+            'min': float(fw.min()), 'max': float(fw.max()),
+            'slope': float(np.polyfit(tw, fw, 1)[0]),
+            'flips': sign_flips(tw, fw, FLIP_BLOCK_S),
+            'achieved_stiffness_n_per_mm': (float(fw[pen].mean() / (pw[pen].mean() * 1000.0))
+                                            if pen.any() else None)}
+
+
 def run_cell(cell_dir, k, k_contact, kp_gain, hold_after_s, dt):
-    tau = predicted_tau(kp_gain, k_contact)
-    settle = settle_for(tau)
+    # The hold runs to the cap plus one verdict window, so a window starting at the cap fits.
+    settle = SETTLE_CAP_S + VERDICT_WINDOW_S
     max_cycles = int(math.ceil(
         (NO_CONTACT_S + settle + hold_after_s + AFTER_UNLOAD_S + RUN_MARGIN_S) / dt))
     runner = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run_surface.py')
@@ -143,7 +181,7 @@ def run_cell(cell_dir, k, k_contact, kp_gain, hold_after_s, dt):
         f.write(proc.stdout + proc.stderr)
 
     cell = {'solref_k': k, 'kp': kp_gain, 'ki': KI, 'dir': os.path.basename(cell_dir),
-            'predicted_tau_s': tau, 'settle_s': settle, 'max_cycles': max_cycles,
+            'settle_s': settle, 'max_cycles': max_cycles,
             'calibration_stiffness_n_per_mm': k_contact / 1000.0}
     summary_path = os.path.join(cell_dir, 'summary.json')
     if not os.path.exists(summary_path):
@@ -169,21 +207,46 @@ def run_cell(cell_dir, k, k_contact, kp_gain, hold_after_s, dt):
                     notes=[f"no verdict window: ended by {s['end_reason']}"])
         return cell
 
-    w = (t >= t_u - VERDICT_WINDOW_S) & (t < t_u)
-    tw, fw, pw = t[w], f_n[w], log['penetration_m'][w]
-    pen = pw > 0.0
-    m = {'aborted': s['aborted'], 'overloaded': s['overloaded'],
-         'any_nan': bool(np.any(np.isnan(f_n))), 'peak_abs_f_n': s['peak_abs_f_n'],
-         'mean': float(fw.mean()), 'std': float(fw.std()),
-         'min': float(fw.min()), 'max': float(fw.max()),
-         'slope': float(np.polyfit(tw, fw, 1)[0]),
-         'flips': sign_flips(tw, fw, FLIP_BLOCK_S),
-         'achieved_stiffness_n_per_mm': (float(fw[pen].mean() / (pw[pen].mean() * 1000.0))
-                                         if pen.any() else None)}
-    rise = (t >= t_c) & (t < t_u)
+    f_des = s['profile']['f_des_n']
+    pen_m = log['penetration_m']
+    after = (t >= t_c) & (t < t_u)
+    within = np.flatnonzero(after & (np.abs(f_n - f_des) <= WITHIN_TOL_N))
+    cell.update(t_within_0p1_s=None if within.size == 0 else float(t[within[0]] - t_c),
+                peak_f_n_after_contact=float(np.nanmax(f_n[after])))
+
+    # 1. Run-level instability needs no window.
+    run = {'aborted': s['aborted'], 'overloaded': s['overloaded'],
+           'any_nan': bool(np.any(np.isnan(f_n))), 'peak_abs_f_n': s['peak_abs_f_n']}
+    if (run['aborted'] or run['overloaded'] or run['any_nan']
+            or run['peak_abs_f_n'] > UNSTABLE_PEAK_N):
+        cell.update(verdict='UNSTABLE', notes=['run-level: abort, overload, NaN or peak |f_n|'],
+                    run=run, settle_time_s=None)
+        return cell
+
+    n = int(round(SETTLE_WINDOW_S / dt))
+    i_contact = int(np.searchsorted(t, t_c))
+    i_cap = int(np.searchsorted(t, t_c + SETTLE_CAP_S, side='right')) - 1
+    i_s = settle_index(f_n, log['vz'], i_contact, i_cap, n, dt)
+
+    # 2. Not settled: only the instability rules are applied, to the last window before the cap.
+    if i_s is None:
+        w = (t > t_c + SETTLE_CAP_S - VERDICT_WINDOW_S) & (t <= t_c + SETTLE_CAP_S)
+        m = dict(run, **window_metrics(t, f_n, pen_m, w))
+        unstable = m['std'] > UNSTABLE_STD_N or m['flips'] > UNSTABLE_FLIPS
+        cell.update(verdict='UNSTABLE' if unstable else 'NOT SETTLED', settle_time_s=None,
+                    notes=[f'no settle within {SETTLE_CAP_S:g} s of first contact; metrics are '
+                           f'the last {VERDICT_WINDOW_S:g} s before the cap'],
+                    window=m)
+        return cell
+
+    # 3. Settled: the full classification on [t_s, t_s + VERDICT_WINDOW_S].
+    t_s = float(t[i_s])
+    w = (t >= t_s) & (t <= t_s + VERDICT_WINDOW_S)
+    m = dict(run, **window_metrics(t, f_n, pen_m, w))
+    rise = (t >= t_c) & (t <= t_s + VERDICT_WINDOW_S)
     f_inf, amp, tau_fit = fit_exp_rise(t[rise], f_n[rise], t_c)
-    verdict, notes = classify(m, s['profile']['f_des_n'])
-    cell.update(verdict=verdict, notes=notes, window=m,
+    verdict, notes = classify(m, f_des)
+    cell.update(verdict=verdict, notes=notes, window=m, settle_time_s=t_s - t_c,
                 fit={'f_inf': f_inf, 'A': amp, 'tau_s': tau_fit})
     return cell
 
@@ -191,13 +254,19 @@ def run_cell(cell_dir, k, k_contact, kp_gain, hold_after_s, dt):
 def print_cell(c):
     print(f"\n── {c['dir']}  solref k {c['solref_k']:g}, kp {c['kp']:g}, ki {c['ki']:g} "
           f"──  {c['verdict']}")
-    print(f"  predicted tau {c['predicted_tau_s']:.3f} s -> settle_s {c['settle_s']:.1f} s "
-          f"(max_cycles {c['max_cycles']})")
+    st = c.get('settle_time_s')
+    print(f"  hold {c['settle_s']:g} s after contact (max_cycles {c['max_cycles']}); settle time "
+          f"{'not settled' if st is None else f'{st:.3f} s'}")
     for n in c.get('notes', []):
         print(f'  NEAR/NOTE: {n}')
     if 'summary' not in c:
         return
     s = c['summary']
+    if 'peak_f_n_after_contact' in c:
+        tw = c['t_within_0p1_s']
+        print(f"  first within {WITHIN_TOL_N:g} N of f_des: "
+              f"{'not reached' if tw is None else f'{tw:.3f} s after contact'}; peak f_n after "
+              f"contact {c['peak_f_n_after_contact']:.4f} N")
     if 'window' in c:
         m = c['window']
         stiff = m['achieved_stiffness_n_per_mm']
@@ -206,8 +275,10 @@ def print_cell(c):
               f"flips {m['flips']}")
         print(f"  achieved stiffness {'n/a' if stiff is None else f'{stiff:.3f} N/mm'} "
               f"(calibration {c['calibration_stiffness_n_per_mm']:.3f})")
-        fit = c['fit']
-        print(f"  fitted tau {fit['tau_s']:.4f} s (f_inf {fit['f_inf']:.4f} N, A {fit['A']:.4f} N)")
+        fit = c.get('fit')
+        if fit:
+            print(f"  fitted tau {fit['tau_s']:.4f} s (f_inf {fit['f_inf']:.4f} N, "
+                  f"A {fit['A']:.4f} N)")
     print(f"  contact t {s['t_contact_s']}, unloadStart t {s['t_unload_s']}, peak |f_n| "
           f"{s['peak_abs_f_n']:.4f} N, aborted {s['abort_reason'] or 'no'}, "
           f"overload {'yes' if s['overloaded'] else 'no'}")
@@ -259,6 +330,11 @@ def main():
         v = c.get('window', {}).get('achieved_stiffness_n_per_mm')
         return 'n/a' if v is None else f'{v:.3f} N/mm'
     print_table('ACHIEVED STIFFNESS over the verdict window', cells, stiffness, kp_grid)
+
+    def settle_time(c):
+        v = c.get('settle_time_s')
+        return 'not settled' if v is None else f'{v:.3f} s'
+    print_table('SETTLE TIME after first contact', cells, settle_time, kp_grid)
 
     print(f'\nAchieved stiffness more than {100 * STIFFNESS_SHIFT_FRAC:g} % off the calibration:')
     shifted = 0
