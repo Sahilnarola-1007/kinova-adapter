@@ -288,8 +288,9 @@ Integrated into the 1 kHz loop (`kinova_lowlevel`) and run on the arm: 60 s of s
 free-space motion with zero refusals and no fault, and the 5 N hold and wipe runs in contact
 with zero safety-filter interventions (`src/kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md`).
 
-**In progress.** λ sweep. The admittance reflex in `kinova_lowlevel` is next; it supplies the
-vz that Site 2 receives.
+**Settled.** λ = 0.01, fixed; adaptive λ is future work. The admittance reflex lives in
+`kinova_lowlevel`, supplies the vz that Site 2 receives, and is validated in contact
+([hold and wipe results](../kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md)).
 
 **Open.** D-04, D-09, D-20, D-27 (duplication half only — the sentinel half is
 closed); hardware FK-vs-Kortex check (Step 3); τ on joints
