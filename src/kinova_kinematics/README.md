@@ -60,7 +60,7 @@ Two independent paths run through this package and share no code:
 ```
 
 *Figure: this package's position in the layer model and the obs/action split inside it.
-Structural — nothing measured. Sep 2026; loop owner corrected to `kinova_lowlevel` Oct 2026.*
+Structural — nothing measured.*
 
 ---
 
@@ -118,7 +118,7 @@ colcon test-result --verbose
 ./build/kinova_kinematics/test_fk
 
 # latency benchmarks — SCHED_FIFO 80, pinned to core 2 (P-core). Build type is part of
-# the protocol: RelWithDebInfo (-O2 -g -DNDEBUG), verified in compile_commands.json 4 Sep 2026
+# the protocol: RelWithDebInfo (-O2 -g -DNDEBUG), verified in compile_commands.json
 chrt -f 80 taskset -c 2 ./build/kinova_kinematics/benchmark_dls dls_latency.csv
 chrt -f 80 taskset -c 2 ./build/kinova_kinematics/benchmark_safety_filter filter_latency
 ```
@@ -134,7 +134,7 @@ Tags: `[MEASURED]` on the lab PC (Ubuntu 24.04, core 2 pinned), run identified �
 `[COMPUTED]` from this library's own code, no hardware · `[SPEC]` vendor document ·
 `[DESIGN]` project decision · `[UNVERIFIED]` not yet checked.
 
-**Differential IK — `jointVelocityDLS`** `[MEASURED]` `benchmark_dls`, 4 Sep 2026,
+**Differential IK — `jointVelocityDLS`** `[MEASURED]` `benchmark_dls`,
 N = 10⁶, RelWithDebInfo, `chrt -f 80 taskset -c 2`:
 
 | mean | p50 | p99 | p99.9 | max (1 in 10⁶) | budget |
@@ -145,7 +145,7 @@ N = 10⁶, RelWithDebInfo, `chrt -f 80 taskset -c 2`:
 consistent with no heap allocation on the hot path `[INFERRED]` — fixed-size Eigen throughout.
 
 **Safety filter — one full cycle, three sites** `[MEASURED]` `benchmark_safety_filter`,
-4 Sep 2026, two runs of identical code, four scenarios, same protocol as above:
+two runs of identical code, four scenarios, same protocol as above:
 
 | Quantity | Value |
 |---|---|
@@ -160,7 +160,7 @@ code, and the scenarios sit 1–5 ns apart at a single-digit-ns clock resolution
 ≈ 3.1 µs. Neither is a result. The reportable composed figure comes from instrumenting the
 assembled 1 kHz loop end to end (`kinova_lowlevel`, Step 8).
 
-**On the arm, inside the 1 kHz loop** `[MEASURED]` `kinova_lowlevel` `step1_loop`, 7 Oct 2026,
+**On the arm, inside the 1 kHz loop** `[MEASURED]` `kinova_lowlevel` `step1_loop`,
 free space, scripted Cartesian motion from the Home pose, λ = 0.05, runs
 `1007_1556_signed_ws080_poseA_25s` and `1007_1616_signed_ws080_poseA_60s`:
 
@@ -174,11 +174,11 @@ free space, scripted Cartesian motion from the Home pose, λ = 0.05, runs
 | Tip z: not commanded | −0.17 … 0.00 cm | −0.34 … 0.00 cm |
 
 Tip positions are `computeFK` on the logged measured joints. Three things to read from it: the
-y overshoot (+15 %) is the damping cost of λ = 0.05 at this pose (the production value is now
-λ = 0.01; these runs predate it); the tip drifts about 1 mm per
+y overshoot (+15 %) is the damping cost of λ = 0.05 at this pose (the production value is
+λ = 0.01; these runs used 0.05); the tip drifts about 1 mm per
 20 s because nothing closes the loop in task space; and an independent Python model of the chain
-predicted these ranges before the runs and matches the logs to 0.08 cm. Detail, and the 6 Oct
-run that found two silent one-way refusals, in `design.md` §8.6.
+predicted these ranges before the runs and matches the logs to 0.08 cm. Detail, and run
+`1006_1503`, which found two silent one-way refusals, in `design.md` §8.6.
 
 **Clock floor:** readings conflict across sources (9 ns vs 13 ns). Not cited until resolved
 (Step 9).
@@ -199,18 +199,18 @@ the histogram is committed at Step 9.
   conflicted. The σ spectrum and link-scale table in `design.md` §5.3 are `[COMPUTED]` by an
   independent Python reimplementation, not yet reproduced from `computeJacobian`.
 - **Hardware vs off-robot.** Unit tests and benchmarks are off-robot. On the arm the package
-  has run inside the 1 kHz loop in free space only: scripted motion from one pose, 6–7 Oct 2026.
+  has run inside the 1 kHz loop in free space only: scripted motion from one pose.
   FK is verified analytically at q = 0; the hardware FK-vs-Kortex comparison is pending
   (Step 3). Joint velocity and position limits are `[SPEC]` from the Kortex actuator spec and
   User Guide, not confirmed by hardware test. The arm's firmware does **not** enforce position
-  limits in low-level servoing `[SPEC — Kinova support, 4 Oct 2026]`: Site 3 is the only
+  limits in low-level servoing `[SPEC — Kinova support]`: Site 3 is the only
   enforcement.
 - **Decided vs open.** Engineered clipping is the decision (D-07; a formal barrier certificate
   is future work). Open: D-01 observation width (38 v1, 39 if a recovery phase is adopted);
   D-04 manifest mechanism — `SafetyBounds` defaults are header literals until it lands; D-09
-  final bound values (blocked on the trained action distribution; the workspace box was set
-  provisionally on 7 Oct 2026 to contain the Home pose); D-27 joint limits duplicated between
-  `KinovaKinematics.cpp` and `SafetyFilter.hpp` — the sentinel half closed 25 Oct 2026 (both
+  final bound values (blocked on the trained action distribution; the workspace box is
+  provisional, sized to contain the Home pose); D-27 joint limits duplicated between
+  `KinovaKinematics.cpp` and `SafetyFilter.hpp` — the sentinel half is closed (both
   copies carry identical values and ±1e9 sentinels), so only the duplication half remains open;
   adaptive λ (production λ is 0.01; the +15 % tracking error on one axis at the Home pose was
   measured at 0.05); manipulability metric (D-20).
@@ -229,7 +229,7 @@ the histogram is committed at Step 9.
   (horizontal-surface insertion) `[DESIGN]` — re-verify if the task frame rotates.
 - **Refusals are directional, so the start state must be inside the bounds.** A tip that starts
   outside the workspace box, or a joint angle handed to Site 3 in the wrapped convention, can
-  move one way only, and nothing faults. Both happened on hardware on 6 Oct 2026
+  move one way only, and nothing faults. Both happened on hardware in run `1006_1503`
   (`safety_filter.md`, *Hardware findings*).
 - **`pos_lookahead_dt` = 1 ms is a single-step lookahead on the commanded setpoint.** Site 3
   bounds `q_send`, so servo lag (τ = 15.7 ms `[MEASURED, joint 7 only; UNVERIFIED for joints
@@ -281,15 +281,15 @@ kinova_kinematics/
 **Done.** FK, numerical Jacobian, `solveDLS` / `jointVelocityDLS`, `manipulability()`,
 `solveIK` (offline), three-site `SafetyFilter` with `InterventionCounter`. 
 The unit tests run off-robot; read the results with `colcon test-result`.
-IK and filter latency benchmarked (Steps 6.2, 6.4 closed 4 Sep 2026).
+IK and filter latency benchmarked (Steps 6.2, 6.4).
 Integrated into the 1 kHz loop (`kinova_lowlevel`) and run on the arm: 60 s of scripted
-free-space motion with zero refusals and no fault (7 Oct 2026).
+free-space motion with zero refusals and no fault.
 
 **In progress.** λ sweep. The admittance reflex in `kinova_lowlevel` is next; it supplies the
 vz that Site 2 receives.
 
-**Open.** D-01, D-04, D-09, D-20, D-27 (duplication half only — the sentinel half closed
-25 Oct 2026); hardware FK-vs-Kortex check (Step 3); τ on joints
+**Open.** D-01, D-04, D-09, D-20, D-27 (duplication half only — the sentinel half is
+closed); hardware FK-vs-Kortex check (Step 3); τ on joints
 2/4/6 (Step 3); clock-floor conflict (Step 9); servo overshoot on joints 2/4/6 (Step 3); adaptive λ (decide
 before a second robot enters MuJoCo).
 

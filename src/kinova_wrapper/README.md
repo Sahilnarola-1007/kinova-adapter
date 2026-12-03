@@ -376,7 +376,7 @@ That is adequate for slow compliant motion such as surface following, and insuff
 
 ## Known issues
 
-**Open defects** (as of 2026-11-20)
+**Open defects**
 
 - `stopMotion()` does not clear `velocity_active_`, despite its documentation saying it does. Only the watchdog clears the flag, so `isVelocityActive()` keeps reporting `true` after an explicit stop until the watchdog fires.
 - **Lock-ordering hazard (found by inspection, not observed at runtime):** `setCartesianVelocity()` holds `mutex_` and then takes `velocity_time_mutex_`, while the watchdog thread holds `velocity_time_mutex_` and then calls `stopMotion()`, which takes `mutex_`. Opposite acquisition order between two threads is a deadlock pattern; the watchdog should release `velocity_time_mutex_` before calling `stopMotion()`.

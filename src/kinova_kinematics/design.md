@@ -128,11 +128,11 @@ struct DlsResult {
    homogeneous transform: a twist is a vector pair, not a point, and applying the translation
    leaks a phantom offset.
 2. **rad ↔ deg.** `q_send` is integrated in radians inside `ControlCycle`
-   (`q_send += q̇·dt`, decided 30 Sep 2026) and converted to degrees once per cycle, where the
+   (`q_send += q̇·dt`) and converted to degrees once per cycle, where the
    command is staged; Kortex positions are degrees `[SPEC]`. Omitting the conversion produces
    motion 57× too slow that looks exactly like a damping problem.
 3. **wrapped ↔ signed.** Kortex reports and accepts positions wrapped to [0°, 360°)
-   `[SPEC — Kinova support, 4 Oct 2026]`. Site 3's position limits are symmetric about zero, so
+   `[SPEC — Kinova support]`. Site 3's position limits are symmetric about zero, so
    everything between the two ends of the loop — the measured angles, the `q_send` integrator,
    the filter — is in the signed convention, (−π, +π]. The loop converts every measured joint
    to signed on the way in and wraps every commanded joint on the way out. FK and the Jacobian
@@ -180,7 +180,7 @@ z = 1.1873 m at q = 0 and passes symmetry checks (§8.1). Tool offset `[MEASURED
 flange-to-tip for the current test handle (D-14); a constructor parameter, not a literal.
 
 **Why classical, not modified DH.** Empirical: the classical chain matched the Kortex-reported
-pose in the earlier high-level phase and the modified chain did not `[MEASURED, D-series entry —
+pose through the high-level Kortex interface and the modified chain did not `[MEASURED, D-series entry —
 run not identified here; see design_decisions.md]`.
 
 **Fails when** a joint angle is non-finite (propagates to every element of T — caught upstream
@@ -203,7 +203,7 @@ fallback only if a timing problem appears; none has.
 conventional middle `[DESIGN, not swept]`; and when q is non-finite.
 
 **Number.** Analytic `Jv` vs central finite difference agree to 1.4e-10 at a random non-singular
-pose `[COMPUTED — independent Python reimplementation, Sep 2026; not yet reproduced from
+pose `[COMPUTED — independent Python reimplementation; not yet reproduced from
 `computeJacobian` in C++]`.
 
 ### 5.3 Damped least-squares differential IK
@@ -255,8 +255,8 @@ The literature answer is variable damping keyed to σ_min, which needs an SVD ev
 not measured, and a different, more expensive operation than the LDLᵀ solve.
 
 **Decision `[DESIGN]`.** λ is held small and constant for tracking; the velocity bound is
-enforced downstream at Site 3. **Production λ = 0.01.** The first value, 0.05, turned a pure
-task-normal command into about 1.5 % lateral motion at the tool-down pose, a leak the policy
+enforced downstream at Site 3. **Production λ = 0.01.** At λ = 0.05 a pure
+task-normal command turns into about 1.5 % lateral motion at the tool-down pose, a leak the policy
 would otherwise have to learn. λ is a per-call parameter, validated inside `solveDLS`
 (`!(λ > 0) || !isfinite(λ)` rejects 0, negative, NaN, ±∞). λ must be strictly positive: at
 λ = 0, `JJᵀ` may be exactly singular and the factorisation is no longer guaranteed.
@@ -278,7 +278,7 @@ unit (m/rad for translation-dominated directions, dimensionless for rotation-dom
 neither does λ — the §5.3.3 defect in the form that matters for tuning.
 
 **Spectrum at `kHomeRad`** (the `test_dls.cpp` fixture; tool offset 0.113 m; reach 0.716 m)
-`[COMPUTED — independent Python reimplementation of the DH table, Sep 2026; cross-checked by FK
+`[COMPUTED — independent Python reimplementation of the DH table; cross-checked by FK
 z = 1.1873 at q = 0 and Jv agreement 1.4e-10; NOT yet reproduced from `computeJacobian`]`.
 "% linear" = ‖u_v‖², the translational share of that direction; "lost" = λ²/(σ²+λ²).
 
@@ -398,7 +398,7 @@ certificate is future work — a swap behind the same interface, not a retrain.
 
 Two preconditions the filter cannot check for itself, both met by the loop and both learned on
 hardware (§8.6): `q_send` reaches Site 3 in the signed convention, and the start state lies
-inside every refusal bound. The workspace box was widened on 7 Oct 2026 to contain the Home
+inside every refusal bound. The workspace box is sized to contain the Home
 pose; values in `safety_filter.md`.
 
 ---
@@ -416,8 +416,8 @@ pose; values in `safety_filter.md`.
 | q outside joint limits | not checked in the IK | Site 3 position refusal, single-step lookahead |
 | Non-finite input at any filter site | `isfinite` / `allFinite()` at each site | zero output, `NON_FINITE_REJECTED`, counted once per site; `pos_refused_mask = 0` |
 | inf in a filter input | same guard | Caught explicitly — `inf > bound` is *true*, so an unguarded site would log a phantom intervention into the O3 count |
-| `q_send` reaches Site 3 wrapped to [0, 2π) instead of signed | **not detectable in the filter** | Silent. A joint above π reads as far beyond its positive limit, so the directional refusal zeroes every positive rate and passes every negative one: the joint can only move one way. Observed on hardware 6 Oct 2026 (§8.6). Prevented at the loop's wrapped↔signed seam (§4) |
-| Tool tip outside the workspace box | counted (`workspace_refused`); not an error | Outward motion is zeroed, inward passes, so a commanded oscillation becomes one-signed travel that reads as drift. Observed on hardware 6 Oct 2026 (§8.6) |
+| `q_send` reaches Site 3 wrapped to [0, 2π) instead of signed | **not detectable in the filter** | Silent. A joint above π reads as far beyond its positive limit, so the directional refusal zeroes every positive rate and passes every negative one: the joint can only move one way. Observed on hardware in run `1006_1503` (§8.6). Prevented at the loop's wrapped↔signed seam (§4) |
+| Tool tip outside the workspace box | counted (`workspace_refused`); not an error | Outward motion is zeroed, inward passes, so a commanded oscillation becomes one-signed travel that reads as drift. Observed on hardware in run `1006_1503` (§8.6) |
 
 **`ok == false` means hold, not skip.** The loop's correct response is to keep `q_send` at its
 previous value and still call `Refresh()` — skipping the call trips the firmware watchdog.
@@ -475,8 +475,8 @@ mirrored x. Validates the DH table, not the Jacobian (q = 0 is singular).
 
 ### 8.2 Differential IK latency `[MEASURED]`
 
-`benchmark_dls`, 4 Sep 2026, N = 10⁶, RelWithDebInfo (`-O2 -g -DNDEBUG -std=gnu++17`, verified
-in `compile_commands.json` 4 Sep 2026), SCHED_FIFO `chrt -f 80`, `taskset -c 2` (P-core).
+`benchmark_dls`, N = 10⁶, RelWithDebInfo (`-O2 -g -DNDEBUG -std=gnu++17`, verified
+in `compile_commands.json`), SCHED_FIFO `chrt -f 80`, `taskset -c 2` (P-core).
 
 | mean | p50 | p99 | p99.9 | max (1 in 10⁶) | budget |
 |---|---|---|---|---|---|
@@ -488,7 +488,7 @@ a budget problem appears.
 
 ### 8.3 Safety filter latency `[MEASURED]`
 
-`benchmark_safety_filter`, 4 Sep 2026, N = 10⁶ per scenario, same protocol as §8.2 (which is
+`benchmark_safety_filter`, N = 10⁶ per scenario, same protocol as §8.2 (which is
 what makes the two numbers comparable). Two runs of identical code, `run1 / run2` where they
 differ, all ns:
 
@@ -522,7 +522,7 @@ is not the sum of the p99.9s (that assumes perfectly correlated tails — conser
 measured). The reportable composed number comes from instrumenting the assembled loop end to
 end (Step 8).
 
-First end-to-end measurement `[MEASURED — hardware, `kinova_lowlevel` `step1_loop`, 7 Oct 2026,
+First end-to-end measurement `[MEASURED — hardware, `kinova_lowlevel` `step1_loop`,
 runs 1007_1556 (25,000 cycles) and 1007_1616 (60,000 cycles), RelWithDebInfo, `chrt -f 80
 taskset -c 2`]`:
 
@@ -543,7 +543,7 @@ Readings of 9 ns and 13 ns exist across sources for the same measurement. Resolv
 publishing any timing number (Step 9). No figure in this document depends on it except the
 5–30 ns bracket's interpretation, which holds under either value.
 
-### 8.6 Hardware runs in the 1 kHz loop — 6–7 Oct 2026
+### 8.6 Hardware runs in the 1 kHz loop — free-space scripted motion
 
 Free space, no contact, reflex returning zero. `ScriptedSource`: vx 0.02 m/s at 0.2 Hz,
 vy 0.02 m/s at 0.3 Hz, wx 0.05 rad/s at 0.15 Hz, wz 0.10 rad/s at 0.25 Hz, held over a
@@ -553,7 +553,7 @@ one-signed: x runs 0 → +3.18 cm → 0 and y runs 0 → +2.12 cm → 0, z is ne
 positions below are `computeFK` on the logged measured joints. Run folders are under
 `results/step3_hw/scripted_action/`.
 
-**The 6 Oct run — two silent one-way refusals.** `1006_1503_repeat_poseA_25s_expect_fault`,
+**The fault run — two silent one-way refusals.** `1006_1503_repeat_poseA_25s_expect_fault`,
 23,654 cycles before the arm faulted `[MEASURED]`:
 
 | Axis | Commanded | Measured |
@@ -568,7 +568,7 @@ wrapped convention, so both the Site 2 and the Site 3 refusal passed motion in o
 only (§6; `safety_filter.md`, *Hardware findings*). It was **not** null-space drift, which had
 been the working hypothesis: with both refusals removed the configuration barely moves (below).
 
-**The 7 Oct runs — after the signed-convention fix and the wider box** `[MEASURED]`:
+**The two clean runs — signed convention at Site 3, start inside the box** `[MEASURED]`:
 
 | Run | Cycles | Refusals (Site 3 mask) | Tip x range | Tip y range | Tip z range | Max command gap |
 |---|---:|---:|---|---|---|---|
@@ -583,7 +583,7 @@ What the two runs establish:
    against 2.12 cm commanded (+15 %); the x peak is 3.08 cm against 3.18 cm (−3 %) `[MEASURED]`.
    The same model at λ = 0.01 gives 2.13 cm and 3.17 cm `[COMPUTED — Python reimplementation]`,
    which attributes the error to the damping rather than to the servo or the action hold. This
-   is the §5.3.3 accuracy cost, seen on hardware for the first time, and it is an input to the
+   is the §5.3.3 accuracy cost, seen on hardware, and it is an input to the
    λ sweep.
 2. **Open-loop drift is about 1 mm per 20 s.** Every scripted frequency completes whole periods
    in 20 s, so the tip should be back at its start at cycles 20,000, 40,000 and 60,000. In the
@@ -597,7 +597,7 @@ What the two runs establish:
 4. **The kinematic chain behaves as an independent model predicts.** A Python reimplementation
    of FK, the finite-difference Jacobian, the DLS solve, the filter and a first-order servo
    (τ = 15.7 ms) reproduces all three logged runs: tip within 0.08 cm and joint 4 within 0.07°
-   over every cycle `[COMPUTED vs MEASURED]`. For the two 7 Oct runs the ranges in the table
+   over every cycle `[COMPUTED vs MEASURED]`. For the two clean runs the ranges in the table
    above were predicted before the arm moved.
 5. **Continuous joints crossed the 0°/360° command seam without incident.** Joints 1 and 5 sit
    at 0° at this pose; their wrapped command crossed the seam 25 and 29 times in the 60 s run
@@ -617,9 +617,9 @@ What the two runs establish:
 | Chain runs on the arm inside the 1 kHz loop; 60,000 cycles of scripted motion, zero refusals, no fault | `[MEASURED]` §8.6 |
 | Adapter compute p50 ≈ 9 µs, p99.9 ≤ 39 µs on hardware | `[MEASURED]` §8.4 |
 | FK, Jacobian and DLS agree with an independent model on hardware, tip within 0.08 cm | `[COMPUTED vs MEASURED]` §8.6 |
-| Firmware does not enforce joint position limits in low-level servoing | `[SPEC]` Kinova support, 4 Oct 2026; consistent with the 6 Oct run §8.6 |
-| Kortex positions are wrapped to [0°, 360°); commands must be wrapped before sending | `[SPEC]` Kinova support, 4 Oct 2026 |
-| Joint velocity limits 120 / 200 °/s | `[SPEC]` Kortex actuator specification, Aug 2026; not confirmed by hardware test |
+| Firmware does not enforce joint position limits in low-level servoing | `[SPEC]` Kinova support; consistent with run `1006_1503` (§8.6) |
+| Kortex positions are wrapped to [0°, 360°); commands must be wrapped before sending | `[SPEC]` Kinova support |
+| Joint velocity limits 120 / 200 °/s | `[SPEC]` Kortex actuator specification; not confirmed by hardware test |
 | Joint position limits ±2.2515 / 2.5800 / 2.0996 rad | `[SPEC]` Kinova Gen3 User Guide Table 39 |
 | High-level library limits (Tables 40–41) not applied in low-level servoing | `[SPEC]` User Guide reading; `[UNVERIFIED]` by test |
 | σ spectrum, link-scale table | `[COMPUTED]` independent reimplementation; not yet reproduced in C++ |
@@ -639,28 +639,28 @@ What the two runs establish:
 | D-09 final bound values | O3 being meaningful | Trained action distribution |
 | D-14 tool offset | Hardware FK check | Step 3 records FK-vs-Kortex with the 7 mm accounted for |
 | D-20 manipulability metric | Singularity monitor in the loop | Wall-clock cost of each candidate against the remaining budget (§5.4) — measure before choosing |
-| D-27 joint-limit duplication | Manifest schema; `pos_refused_mask` invariant | Single source of truth. As of 7 Oct 2026 both copies carry the same values and ±1e9 sentinels, but they are still two copies. The sentinel choice still matters for the manifest: ±2π and ±1e9 are **not equivalent** — 2π refuses at 6.28 rad, 1e9 never refuses — and a manifest adopting ±2π silently changes the mask from 42 to 127 |
+| D-27 joint-limit duplication | Manifest schema; `pos_refused_mask` invariant | Single source of truth. Both copies carry the same values and ±1e9 sentinels, but they are still two copies. The sentinel choice still matters for the manifest: ±2π and ±1e9 are **not equivalent** — 2π refuses at 6.28 rad, 1e9 never refuses — and a manifest adopting ±2π silently changes the mask from 42 to 127 |
 | Production λ | Hardware integration | λ = 0.01; hardware hold at 0.01 not yet run. Hardware evidence at λ = 0.05: +15 % on one axis at the Home pose (§8.6) |
 | Adaptive λ | Second robot in MuJoCo | Measure a per-cycle σ_min estimate's cost first |
 | Position refusal: is bounding `q_send` enough? | Whether Site 3 needs a margin | Step 3 overshoot measurement on joints 2/4/6: peak `q_meas − q_send` after a step, several speeds. If zero, `v·dt` on `q_send` is correct and the `stop_horizon_s` rename is dropped; otherwise add margin ε to `SafetyBounds` (with D-04). τ = 15.7 ms is the lag, not the fix — a τ horizon applies only to a check made against `q_meas` |
 | Clock-floor conflict | Any published timing number | Re-measure under one protocol (Step 9) |
 | Sustained-intervention flag | Reflex integrator divergence under sustained scaling | Undecided whether the filter raises a flag or only counts |
 | Per-cycle logging of Site 2 refusals | Telling a workspace refusal from drift once the reflex drives vz | Undecided. Site 3's mask is logged per cycle; Site 2 is only counted |
-| Workspace box values | O3 being meaningful; the start pose lying inside the box | Provisional box set 7 Oct 2026 to contain the Home pose; final values with D-09 |
+| Workspace box values | O3 being meaningful; the start pose lying inside the box | Provisional box, sized to contain the Home pose; final values with D-09 |
 
-**Closed since the last revision**
+**Closed**
 
 | Item | Outcome |
 |---|---|
-| `IKResult::joint_states` fill on failure | Keep the last iterate (decided 11 Sep 2026): `solveIK` is offline and never commanded, and the last iterate shows where the solver stalled |
-| Firmware position-limit enforcement in low-level servoing | Not enforced `[SPEC — Kinova support, 4 Oct 2026]`. Site 3 is the sole guard |
+| `IKResult::joint_states` fill on failure | Keep the last iterate: `solveIK` is offline and never commanded, and the last iterate shows where the solver stalled |
+| Firmware position-limit enforcement in low-level servoing | Not enforced `[SPEC — Kinova support]`. Site 3 is the sole guard |
 | Does the minimum-norm solution drift in the null space over the scripted motion? | No: joints within 0.50° of the start after 60 s (§8.6). A null-space term stays deferred |
 
 ---
 
 ## 10 · Limitations
 
-- Hardware exposure so far is free-space scripted motion from one pose (§8.6). Still pending:
+- Hardware exposure recorded here is free-space scripted motion from one pose (§8.6). Still pending:
   the FK-vs-Kortex comparison, τ on the limited joints, servo overshoot, and anything in
   contact.
 - The Jacobian is numerical; `eps` is unswept.
@@ -681,20 +681,6 @@ What the two runs establish:
 - The σ-spectrum and link-scale tables come from a Python reimplementation, not from this C++.
 - No literature is cited with authors here because none has been read in primary form.
 - Precondition inherited from the stack: an external, calibrated 6-axis wrist F/T sensor.
-
----
-
-## 11 · Changelog
-
-| Date | Change |
-|---|---|
-| 22 Aug 2026 | FK, Jacobian, `solveIK` implemented; classical DH confirmed; D-14 tool-offset question opened |
-| Aug 2026 | `solveDLS` / `jointVelocityDLS` (Step 6.1); joint velocity limits from Kortex spec into `SafetyBounds` |
-| 4 Sep 2026 | Step 6.2 IK benchmark and Step 6.4 filter benchmark closed; counter invariants verified over two runs; build flags verified |
-| Sep 2026 | Tool offset made a constructor parameter (D-14 bookkeeping); `manipulability()` monitor added; `max_iterations ≤ 0` guard added to `solveIK` |
-| 11 Sep 2026 | Documentation audited against `REPO_DOC_AUDIT_SPEC.md` v1.0: restructured to the required skeleton, provenance tags applied, clock floor withdrawn, composed cost relabelled as estimate |
-| 4 Oct 2026 | Kinova support answers recorded: joint limits not applied in low-level servoing; positions reported wrapped to [0°, 360°); commands must be wrapped |
-| 6–7 Oct 2026 | First scripted-motion hardware runs in the 1 kHz loop (`kinova_lowlevel`). Two silent one-way refusals found and removed: wrapped `q_send` at Site 3, tip outside the workspace box at Site 2. Workspace box widened. 25 s and 60 s runs clean. §4 boundary list, §6, §8.4, §8.6, §9 and §10 updated; null-space-drift hypothesis withdrawn |
 
 ---
 

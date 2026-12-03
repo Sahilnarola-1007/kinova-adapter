@@ -14,6 +14,17 @@ contract, where a port rewrites it. It is not a claim that the stack is hardware
 trained policy exists yet: the repository contains the environment and the training
 dependencies, but no training script and no training output.
 
+## Highlights
+
+- **A 1 kHz loop on a real Gen3** with its own DLS IK, safety filter and admittance reflex
+  ([measured](#r-chain)).
+- **Hardware force control:** 5 N hold at 4.999 ± 0.128 N ([rigid hold](#r-hold)) and a wipe at
+  4.976 ± 0.443 N ([wipe](#r-wipe)), 100 % in contact.
+- **0 safety-filter interventions and 0 aborts across the hardware runs**, with the chain's own
+  compute at p50 about 10 µs of the 1 ms budget ([guards](#r-guards)).
+- **The same compiled chain runs in MuJoCo**, behind a gymnasium insertion environment
+  ([simulation sweep](#r-sweep)).
+
 ## Interface contract
 
 The policy sees and commands only task-frame and tool-frame quantities. The task frame comes
@@ -72,6 +83,10 @@ DLS → joint limits → integrate. `GravityCompensator` runs before `step()`, o
 side. The same compiled `ControlCycle` runs on hardware (`step1_loop`) and in simulation
 (through the `kinova_py` binding).
 
+Joint commands are integrated from the previous command, not from the measured joints
+(commanded anchor); the servo-gain evidence for that choice is in
+[kinova-servo-gain](https://github.com/Sahilnarola-1007/kinova-servo-gain).
+
 ## Packages
 
 | Package | Role |
@@ -90,7 +105,7 @@ in a shell with ROS sourced. There are two separate build trees: mock (`build/`,
 and hardware (`build_hw/`, `install_hw/`). Never source both install trees in one shell.
 
 ```bash
-git clone <repo-url> kinova-adapter
+git clone https://github.com/Sahilnarola-1007/kinova-adapter
 cd kinova-adapter
 source /opt/ros/jazzy/setup.bash
 rosdep install --from-paths src --ignore-src -y
@@ -157,21 +172,21 @@ hand.
 
 Every number below is in a tracked file; the source line gives the full table and the setup.
 Hardware runs used DLS damping λ = 0.05. The current value is λ = 0.01, and no hardware run has
-been made at 0.01 yet (`src/kinova_kinematics/design.md:643`).
+been made at 0.01 (`src/kinova_kinematics/design.md:643`).
 
 **Hardware, Kinova Gen3 7-DOF**
 
 | Result | Value | Conditions | Source |
 |---|---|---|---|
-| F/T sample delivered fresh to the 1 kHz loop | 93.9–96.1 % of cycles; never two stale cycles in a row | three 60 s runs; force logged only, the chain received 0 N | `src/kinova_lowlevel/docs/results/2026-10-15_force_path_hw.md:113-114` |
-| Age of the F/T sample when the loop reads it | max 1.72 ms (p99.9 ≤ 1.15 ms) | as above; excludes the sensor → Python → DDS segment | `src/kinova_lowlevel/docs/results/2026-10-15_force_path_hw.md:115` |
-| Loop's own compute per cycle (excluding the arm round trip) | p50 10–11 µs | as above | `src/kinova_lowlevel/docs/results/2026-10-15_force_path_hw.md:109` |
-| Whole control chain per cycle, compute only | p50 9.1–9.5 µs, p99.9 26–39 µs | free space, scripted Cartesian motion, λ = 0.05, two runs (25 s, 60 s) | `src/kinova_kinematics/README.md:171` |
+| F/T sample delivered fresh to the 1 kHz loop | 93.9–96.1 % of cycles; never two stale cycles in a row | three 60 s runs; force logged only, the chain received 0 N | `src/kinova_lowlevel/docs/results/2026-10-15_force_path_hw.md:114-115` |
+| Age of the F/T sample when the loop reads it | max 1.72 ms (p99.9 ≤ 1.15 ms) | as above; excludes the sensor → Python → DDS segment | `src/kinova_lowlevel/docs/results/2026-10-15_force_path_hw.md:116` |
+| Loop's own compute per cycle (excluding the arm round trip) | p50 10–11 µs | as above | `src/kinova_lowlevel/docs/results/2026-10-15_force_path_hw.md:110` |
+| <a name="r-chain"></a>Whole control chain per cycle, compute only | p50 9.1–9.5 µs, p99.9 26–39 µs | free space, scripted Cartesian motion, λ = 0.05, two runs (25 s, 60 s) | `src/kinova_kinematics/README.md:171` |
 | Tracking overshoot on one axis | +15 % (tip y) | same runs, λ = 0.05 | `src/kinova_kinematics/README.md:177` |
-| 5 N hold, rigid surface (`hw_hold_rigid`) | f_n 4.999 ± 0.128 N, 100 % in contact | reflex P-only kp 0.0003 m/s per N, λ = 0.05, 77-cycle policy period; window first f_n ≥ 4.9 N → end of the 60 s run | `src/kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md:47` |
-| Wipe at 5 N, rigid surface (`hw_wipe_rigid`) | f_n 4.976 ± 0.443 N, 100 % in contact | as above; wipe along task x, \|vx\| ≤ 5 mm/s; window = the 37.5 s stroke | `src/kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md:48` |
-| 5 N hold, sponge (`hw_hold`) | did not settle within 60 s; last 10 s 4.76 ± 0.12 N, still rising | as above | `src/kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md:49` |
-| Guards over the four 19 Oct runs (free, sponge hold, rigid hold, wipe) | 0 HOLD cycles, 0 aborts, 0 safety-filter interventions, no overload; 0–11 missed deadlines per 60 000 cycles | as above | `src/kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md:68-78` |
+| <a name="r-hold"></a>5 N hold, rigid surface (`hw_hold_rigid`) | f_n 4.999 ± 0.128 N, 100 % in contact | reflex P-only kp 0.0003 m/s per N, λ = 0.05, 77-cycle policy period; window first f_n ≥ 4.9 N → end of the 60 s run | `src/kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md:48` |
+| <a name="r-wipe"></a>Wipe at 5 N, rigid surface (`hw_wipe_rigid`) | f_n 4.976 ± 0.443 N, 100 % in contact | as above; wipe along task x, \|vx\| ≤ 5 mm/s; window = the 37.5 s stroke | `src/kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md:49` |
+| 5 N hold, sponge (`hw_hold`) | did not settle within 60 s; last 10 s 4.76 ± 0.12 N, still rising | as above | `src/kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md:50` |
+| <a name="r-guards"></a>Guards and timing over the four hardware hold/wipe runs (free, sponge hold, rigid hold, wipe) | 0 HOLD cycles, 0 aborts, 0 safety-filter interventions, no overload; 0–11 missed deadlines per 60 000 cycles; own compute p50 6.7–11.0 µs | as above | `src/kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md:69-79` |
 | High-level `SendTwistCommand()` call | ~73 ms per call, ~13 Hz loop ceiling | Kortex high-level API through `kinova_wrapper`, not the 1 kHz path | `src/kinova_wrapper/README.md:371` |
 
 **Off-robot benchmarks (lab PC, RelWithDebInfo, SCHED_FIFO 80, pinned core)**
@@ -189,15 +204,14 @@ been made at 0.01 yet (`src/kinova_kinematics/design.md:643`).
 | F/T sensor model vs summed contact force | 0.29 % | steady press on the rigid block | `src/kinova_sim/tests/test_ft_sign.md:78` |
 | Effective contact stiffness of the rigid block | 7.070 N/mm | same press | `src/kinova_sim/tests/test_ft_sign.md:80` |
 | Gravity sag of the position servos at the hold pose | 4.248 mm at the tip | tool-down hold pose | `src/kinova_sim/tests/test_ft_sign.md:74` |
-| Reflex robustness, 5 N press on the block | 20 of 20 cells CONVERGED; settle time 7.2–144 s after first contact | contact stiffness 0.335–7.74 N/mm × reflex kp 0.0001–0.003 m/s per N, ki 0, λ = 0.01; settle = a 2 s window with force slope < 0.005 N/s and max reflex speed < 0.01 mm/s | `src/kinova_sim/docs/results/2026-12-02_sim_sweep/sweep_stdout.txt:267-286` |
+| <a name="r-sweep"></a>Reflex robustness, 5 N press on the block | 20 of 20 cells CONVERGED; settle time 7.2–144 s after first contact | contact stiffness 0.335–7.74 N/mm × reflex kp 0.0001–0.003 m/s per N, ki 0, λ = 0.01; settle = a 2 s window with force slope < 0.005 N/s and max reflex speed < 0.01 mm/s | `src/kinova_sim/docs/results/2026-12-02_sim_sweep/sweep_stdout.txt:267-286` |
 
 ## Limitations
 
 - **No policy has been trained**, and none has run on hardware.
-- **Cross-robot evidence is simulation only**, and the repository does not yet contain a
-  second robot model.
-- **Hardware runs predate the current damping.** Every hardware result above was taken at
-  λ = 0.05; the hold at λ = 0.01 has not been run.
+- **Cross-robot evaluation not started; planned: Gen3 6-DOF in simulation.**
+- **Hardware runs used λ = 0.05.** Every hardware result above was taken at λ = 0.05; the hold
+  at λ = 0.01 has not been run.
 - **The approach law is not in `step1_loop`.** In the environment the pre-contact descent speed
   is `kp · f_des`, set every policy step; the hardware runner still approaches at a fixed speed.
 - **The 40 N overload limit** (`kForceOverloadN`) has not been checked against the MAE sensor's

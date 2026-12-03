@@ -1,4 +1,4 @@
-# Force path in the 1 kHz loop — first hardware runs (15 Oct 2026)
+# Force path in the 1 kHz loop — hardware runs
 
 **Erratum:** the sensor x/y mapping used in these runs was later corrected to Rz(-90 deg).
 fz, and every f_n result here, is unaffected.
@@ -80,8 +80,9 @@ under `chrt -f 80 taskset -c 2`.
 
 | Item | Value |
 |---|---|
+| Recorded | 15 Oct 2026 |
 | Arm | Kinova Gen3 7-DoF, firmware bundle 2.6.0-r.6, low-level servoing (position) |
-| Sensor | MAE SensuReal FTSE-70-130-E-1-E, UDP, 1 kHz, tared at node activation; nothing mounted on its tool side |
+| Sensor | MAE FTSE-70-150-E-2, UDP, 1 kHz, tared at node activation; nothing mounted on its tool side |
 | Host | Ubuntu 24.04, ROS 2 Jazzy, loop thread SCHED_FIFO 80 pinned to CPU 2 |
 | Build | `-DUSE_KORTEX_MOCK=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo` |
 | Run length | 60 000 cycles (60 s) each |
@@ -92,14 +93,14 @@ under `chrt -f 80 taskset -c 2`.
 | **A2** | Zero (arm holds pose) | Hand presses on the sensor | Force reaches the loop under load |
 | **B** | Scripted motion: vx, vy ±2 cm/s; wx ±0.05 rad/s; wz ±0.1 rad/s | Hands off | Timing under motion; force with nothing touching the sensor |
 
-The **baseline** is the 5 Oct 2026 hardware runs of the same loop *without* the
+The **baseline** is a set of hardware runs of the same loop *without* the
 force path (no ROS thread), zero action, four poses.
 
 ---
 
 ## 3. Results
 
-| Metric | Baseline 5 Oct (no ROS) | A1 | A2 | B |
+| Metric | Baseline (no ROS) | A1 | A2 | B |
 |---|---|---|---|---|
 | Cycles / aborts | 60 000 / 0 | 60 000 / 0 | 60 000 / 0 | 60 000 / 0 |
 | HOLD cycles / safety-refused cycles | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |

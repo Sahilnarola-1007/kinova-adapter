@@ -1,4 +1,4 @@
-# Force hold and wipe in the 1 kHz loop — hardware runs (19 Oct 2026)
+# Force hold and wipe in the 1 kHz loop — hardware runs
 
 **Result.** With the admittance reflex closing the loop on the measured normal force, the
 Kinova Gen3 held a 5 N press on a rigid surface at **4.999 ± 0.128 N** and wiped along it at
@@ -12,8 +12,9 @@ intervention or an overload, and the loop kept its 1 kHz timing.
 
 | Item | Value |
 |---|---|
+| Recorded | 19 Oct 2026 |
 | Arm | Kinova Gen3 7-DoF, low-level servoing, joint position commands |
-| Sensor | MAE SensuReal FTSE-70-130-E-1-E, UDP, 1 kHz, between the flange and the tool |
+| Sensor | MAE FTSE-70-150-E-2, UDP, 1 kHz, between the flange and the tool |
 | Tool | Wipe test handle. Mount: flange → MAE sensor → handle, 113 mm flange to tool end (sensor 28 mm + handle 85 mm). Contact on the side of the grip bar |
 | Task frame | task x = base x, task y = base −y, task z = base −z (press straight down), as each run printed it |
 | Start | The arm's pose at launch, tool pointing down (tool z within 0.72° of base −z on every contact cycle checked); start height above the surface set by hand, not measured |
