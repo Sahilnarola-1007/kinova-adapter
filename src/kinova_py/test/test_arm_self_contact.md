@@ -18,7 +18,7 @@ removed, or if any other pair of arm bodies collides.
 
 - Two scenes, both built on kinova_sim's `gen3.xml`:
   - `wipe_scene.xml`;
-  - a plug scene with the nominal nema3 plug, socket out of reach.
+  - a plug scene with the `peg` fixture (`test/insertion_fixtures.py`), socket out of reach.
 - "The arm" is `base_link` and every body below it: the seven links, the sensor housing and
   the tool, plug included.
 

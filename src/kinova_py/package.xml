@@ -8,7 +8,8 @@
     loop constants and the sim sensor-to-tool map) to Python. The compiled C++ is the
     controller; Python only drives it. Links the position-independent builds of
     kinova_kinematics and control_cycle. Also carries sim_arm, the MuJoCo arm a Python sim
-    runner drives. pybind11, pytest, numpy and mujoco come from a Python virtual
+    runner drives, and body, the Kinova body backend for the insertion task.
+    pybind11, pytest, numpy and mujoco come from a Python virtual
     environment, pinned in requirements.txt; see README.md.
   </description>
 

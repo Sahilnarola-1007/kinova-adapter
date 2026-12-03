@@ -6,13 +6,14 @@ A per-robot adapter for running a force-conditioned manipulation policy on a cob
 driven through a position or velocity interface. It contains a Kinova Kortex interface, a
 1 kHz low-level loop (damped-least-squares differential IK, a three-site safety filter, an
 admittance reflex on the contact normal, and a gravity-compensated wrist F/T sensor), a MuJoCo
-model of the arm with its F/T sensor, and a gymnasium environment for plug insertion that runs
-the same compiled control chain. Hardware evidence comes from one Kinova Gen3 7-DOF. The claim
-this code is built to support is **architectural portability**: a frozen policy talks to the
-robot only through a fixed interface contract, and everything robot-specific sits below that
-contract, where a port rewrites it. It is not a claim that the stack is hardware-agnostic. No
-trained policy exists yet: the repository contains the environment and the training
-dependencies, but no training script and no training output.
+model of the arm with its F/T sensor, and the Kinova body backend that runs the same compiled
+control chain under MuJoCo for plug insertion. The policy side (the contract specification, the
+insertion environment and training) is in [portable-force-skill](https://github.com/Sahilnarola-1007/portable-force-skill), which reaches this repository only through
+that body backend. Hardware evidence comes from one Kinova Gen3 7-DOF. The claim this code is
+built to support is **architectural portability**: a frozen policy talks to the robot only
+through a fixed interface contract, and everything robot-specific sits below that contract,
+where a port rewrites it. It is not a claim that the stack is hardware-agnostic. No trained
+policy exists yet.
 
 ## Highlights
 
@@ -22,8 +23,8 @@ dependencies, but no training script and no training output.
   4.976 ± 0.443 N ([wipe](#r-wipe)), 100 % in contact.
 - **0 safety-filter interventions and 0 aborts across the hardware runs**, with the chain's own
   compute at p50 about 10 µs of the 1 ms budget ([guards](#r-guards)).
-- **The same compiled chain runs in MuJoCo**, behind a gymnasium insertion environment
-  ([simulation sweep](#r-sweep)).
+- **The same compiled chain runs in MuJoCo**, as the body backend of a gymnasium insertion
+  environment ([simulation sweep](#r-sweep)).
 
 ## Interface contract
 
@@ -42,7 +43,7 @@ There is no `vz` channel: motion along the normal is produced below the contract
 admittance reflex from `f_des` and the measured normal force, so force and velocity are never
 commanded on the same axis. Orientation is commanded as angular velocity, not as a rotation.
 
-**Observation** (39, as built by `kinova_py.insertion_env`):
+**Observation** (39, built in physical units by `kinova_py.body`):
 
 | Slice | Content | Frame |
 |---|---|---|
@@ -56,8 +57,9 @@ commanded on the same axis. Orientation is commanded as angular velocity, not as
 
 Joint angles, joint velocities, torques, motor currents and manipulability are never in the
 observation or the reward. The phase count is one constant (`kNumPhases`); the observation width
-is derived from it. Every channel is divided by a fixed scale (constants at the top of
-`insertion_env.py`).
+is derived from it. Every channel is then divided by a fixed scale, the same for every body;
+the layout and the scales are specified in [portable-force-skill](https://github.com/Sahilnarola-1007/portable-force-skill) (`contract.py`), whose conformance test checks
+this body's observation against them.
 
 ## Layers
 
@@ -96,7 +98,7 @@ Joint commands are integrated from the previous command, not from the measured j
 | `kinova_wrapper` | High-level Kortex C++ wrapper and the mock Kortex SDK used by default builds and tests |
 | `mae_sensor_driver` | ROS 2 node for the MAE F/T sensor: UDP in, tool-frame `WrenchStamped` on `/wrench_raw` |
 | `kinova_sim` | MuJoCo model of the Gen3 (from MuJoCo Menagerie, edits listed in `PROVENANCE.md`), the F/T sensor and tool, the wipe scene, and the model guard tests |
-| `kinova_py` | pybind11 module exposing the C++ chain to Python; `SimArm`, procedural plugs and sockets, the per-episode insertion scene, the insertion gymnasium environment, and the surface and sweep scripts |
+| `kinova_py` | pybind11 module exposing the C++ chain to Python; `SimArm`, the per-episode insertion scene, the Kinova body backend for the insertion task (`kinova_py.body`), and the surface and sweep scripts |
 
 ## Build and test
 
@@ -138,8 +140,6 @@ curl -L https://github.com/google-deepmind/mujoco/releases/download/3.15.0/mujoc
   | tar -xz -C ~/.mujoco
 python3 -m venv ~/venvs/kinova_sim
 ~/venvs/kinova_sim/bin/python3 -m pip install -r src/kinova_py/requirements.txt
-# Training stack (torch, gymnasium, stable-baselines3), needed for the insertion env tests:
-~/venvs/kinova_sim/bin/python3 -m pip install -r src/kinova_py/requirements-train.txt
 ```
 
 **Mock (default):**
@@ -212,8 +212,9 @@ been made at 0.01 (`src/kinova_kinematics/design.md:642`).
 - **Cross-robot evaluation not started; planned: Gen3 6-DOF in simulation.**
 - **Hardware runs used λ = 0.05.** Every hardware result above was taken at λ = 0.05; the hold
   at λ = 0.01 has not been run.
-- **The approach law is not in `step1_loop`.** In the environment the pre-contact descent speed
-  is `kp · f_des`, set every policy step; the hardware runner still approaches at a fixed speed.
+- **The approach law is not in `step1_loop`.** In the simulated body (`kinova_py.body`) the
+  pre-contact descent speed is `kp · f_des`, set every policy step; the hardware runner still
+  approaches at a fixed speed.
 - **The 40 N overload limit** (`kForceOverloadN`) has not been checked against the MAE sensor's
   rating.
 - **No explicit retract after an overload.** After the overload latch sets `f_des` to 0, nothing

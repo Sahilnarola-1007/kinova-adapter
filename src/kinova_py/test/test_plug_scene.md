@@ -8,7 +8,7 @@ Run with: `colcon test --packages-select kinova_py` (add `--build-base build_hw 
 `kinova_py.plug_scene.build_plug_scene` writes a new MuJoCo model for every episode. It takes
 the arm from kinova_sim's `gen3.xml`, the MAE sensor from `tool_mae_handle.xml` without its
 handle, and the scene settings from `wipe_scene.xml` without the block, then adds a holder,
-a plug and a socket. Assembling a model from pieces can go wrong without any load error:
+and the plug and socket of the insertion object the task supplies. Assembling a model from pieces can go wrong without any load error:
 a sensor element dropped or doubled, the plug hung outside the body the force sensor
 measures, a tool offset that does not match where the tip really is, gravity parameters
 that miss part of the load, or a contact stiffness that never reaches the contact. These
@@ -16,10 +16,11 @@ tests catch each of those.
 
 ## Setup
 
-- Eight plugs, each with 1.0 mm clearance: the mid-range plug of every type (`nema3`,
-  `nema2`, `rect1`, `round1`, from `nominal_plug`), and one random plug of every type from
-  `sample_plug` with the fixed seed 20261124. Every nominal plug weighs 0.04 kg; the random
-  ones weigh 0.023 to 0.055 kg, so the load differs between cases.
+- Two fixed insertion objects from `test/insertion_fixtures.py`, written by hand with exact
+  masses (kinova_py does not generate plugs; the task does):
+  - `peg`: one 10 × 4 × 12 mm box peg on a 0.030 kg plug, in a hole 1 mm wider on each axis;
+  - `pins`: two round pins 16 mm long and a 12 mm blade on a 0.051 kg plug, one square hole.
+  The load, the prong count and the tool offset differ between the two.
 - Every model is built twice: once with the socket out of reach to find where the plug tip
   is at the tool-down pose, then with the socket 35 mm below the tip along the tool axis,
   aligned with it, as an episode starts.
@@ -35,7 +36,7 @@ tests catch each of those.
 | 5 | `test_gravity_params_are_holder_plus_plug` | `tool_gravity_params()` returns the holder plus the plug |
 | 6 | `test_plug_mode_solref_is_applied_and_changes_the_press` | A stiffer plug-mode solref reaches every contact geom and gives a shallower press |
 
-Tests 1–5 run once per plug (8 runs each); test 6 runs once, on the nominal `nema3` plug.
+Tests 1–5 run once per fixture (2 runs each); test 6 runs once, on `peg`.
 
 ---
 
@@ -82,20 +83,20 @@ Tests 1–5 run once per plug (8 runs each); test 6 runs once, on the nominal `n
     written in the scene XML;
   - a CoG equal, within 1e-9 m, to the mass-weighted mean of those geoms' centres,
     measured from `ft_site` in TOOL axes;
-  - a mass within 1e-7 kg of 0.080 kg + `plug.mass`.
+  - a mass within 1e-7 kg of 0.080 kg + the fixture's plug mass.
 - **Why:** a `GravityCompensator` built from these parameters must remove the weight the
   sensor actually reads, which is the whole load below `ft_site`, including the plug in
   its own child body.
-- **Why two mass gates:** the scene XML writes geom masses with 6 significant digits. A
-  random plug's model mass therefore differs from `plug.mass` by up to about 5e-8 kg. The
-  1e-9 gate is against the geoms as written; the 1e-7 gate checks the specification.
+- **Why two mass gates:** the 1e-9 gate is against the geoms as written in the XML; the
+  1e-7 gate checks the specified load, and leaves room for a task that writes its geom
+  masses with fewer digits.
 - **If it fails:** the function counts only body `tool`, misses a descendant, or puts the
   CoG in the wrong frame or about the wrong origin.
 
 ## 6. Plug-mode solref is applied and changes the press
 
 - **Setup:** the socket is placed so that, at the commanded tool-down pose, the plug face
-  is 1 mm past the socket face, with the prongs centred in their holes. The holder is a
+  is 1 mm past the socket face, with the peg centred in its hole. The holder is a
   rigid geom inside body `tool`, so the only compliances are the arm's servos and the
   contact.
 - **Checks:** the test runs twice, in a fresh `SimArm` each time: once at solref
@@ -106,8 +107,8 @@ Tests 1–5 run once per plug (8 runs each); test 6 runs once, on the nominal `n
   - The arm holds the pose for 5000 steps and is then settled (‖qvel‖ < 1e-3 rad/s), with
     at least one plug–socket contact.
   - The deepest penetration at the stiffer setting is smaller.
-- **Measured:** with 32 contacts and a summed normal force of about 36 N, the penetration
-  is 0.180 mm soft and 0.066 mm stiff.
+- **Measured:** with 16 contacts and a summed normal force of about 35–36 N, the penetration
+  is 0.234 mm soft and 0.095 mm stiff.
 - **Why:** the plug contact has no explicit pair, so its stiffness lives on the geoms.
   Writing it on only one side would be mixed with the other side's value and change less
   than asked. The press shows that the written value reaches the contact.

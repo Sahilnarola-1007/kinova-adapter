@@ -10,8 +10,7 @@ observation width and the policy's input shape. There are four phases, in one-ho
 APPROACH, CONTACT, INSERT, SEATED. The count is a single constant (`kNumPhases`,
 `kinova_lowlevel/PhaseDetector.hpp`), and the observation width is derived from it, never
 written as a literal: 37 for observation v1, 39 with the two force channels of v2 (last
-commanded `f_des` and `f_des` − measured normal force), which is what `kinova_py.insertion_env`
-builds.
+commanded `f_des` and `f_des` − measured normal force), which is what `kinova_py.body` builds.
 
 Transitions (`PhaseDetector`), with depth measured along task +z from the socket face, positive
 into the socket; per plug, lead = longest − shortest prong and seat = longest prong:

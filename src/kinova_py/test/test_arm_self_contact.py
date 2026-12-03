@@ -10,9 +10,9 @@ import os
 
 import mujoco
 import pytest
+from insertion_fixtures import PEG
 
 from kinova_py.plug_scene import build_plug_scene
-from kinova_py.plug_socket import nominal_plug
 from kinova_py.sim_arm import CONTACT_PLUG, CONTACT_WIPE, SimArm
 
 MODELS_DIR = os.environ['KINOVA_SIM_MODELS_DIR']
@@ -24,7 +24,6 @@ TOOL_DOWN_RAD = [math.radians(d) for d in TOOL_DOWN_DEG]
 
 # Socket out of reach, so the plug scene has no workpiece contact either.
 FAR_SOCKET_POS = [0.0, -0.6, 0.2]
-CLEARANCE_M = 0.001
 
 
 def _arm_bodies(model):
@@ -41,8 +40,8 @@ def _arm_bodies(model):
 
 
 def _plug_scene(tmp_path):
-    path, _ = build_plug_scene(nominal_plug('nema3'), CLEARANCE_M, FAR_SOCKET_POS, [1, 0, 0, 0],
-                               str(tmp_path), models_dir=MODELS_DIR)
+    path, _ = build_plug_scene(PEG, FAR_SOCKET_POS, [1, 0, 0, 0], str(tmp_path),
+                               models_dir=MODELS_DIR)
     return path
 
 

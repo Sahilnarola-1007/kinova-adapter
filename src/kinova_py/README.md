@@ -34,9 +34,29 @@ named `lambda_`, because `lambda` is a Python keyword. The constructor has no de
 `ActionSource` cannot be subclassed from Python: a Python-defined source would need a pybind11
 trampoline, which is not provided. Use the bound C++ sources.
 
-## The simulated arm
+## The insertion scene
 
-`kinova_py.plug_socket` generates procedural plugs (four types, dimensions drawn per episode) and the box-built sockets that fit them. `kinova_py.plug_scene.build_plug_scene` writes one episode's insertion scene (kinova_sim's arm and MAE sensor, a holder, the plug and its socket) and returns it with the tool offset; load it with `SimArm(path, contact=CONTACT_PLUG)`.
+`kinova_py.plug_scene.build_plug_scene` writes one episode's insertion scene (kinova_sim's arm and MAE sensor, a holder, and the plug and socket of an insertion object the task supplies) and returns it with the tool offset; load it with `SimArm(path, contact=CONTACT_PLUG)`. The insertion object carries the plug and socket as MJCF geom fragments plus the lengths needed to mount and place them (listed in `plug_scene`'s docstring); kinova_py reads it by attribute and does not generate plugs.
+
+## The Kinova body backend
+
+`kinova_py.body.KinovaGen3Body` is the simulated Gen3 as a body backend for a contract task, body
+name `kinova_gen3_7dof`. The insertion environment that uses it lives in
+[portable-force-skill](https://github.com/Sahilnarola-1007/portable-force-skill); kinova_py
+does not import that package.
+
+| Call | Does |
+|---|---|
+| `KinovaGen3Body(models_dir=None, work_dir=None)` | scenes from kinova_sim's installed models; per-episode files in `work_dir` (a temporary directory by default, removed by `close()`) |
+| `settled_tip(obj)` | TRUE `tool_tip` `(p [m], R)` in BASE at the settled tool-down start, socket parked out of reach |
+| `reset(obj, socket_true, task_given, tool_offset_error_m, overlap_abort_m, rng, kp_gain=None)` | build the scene with the socket at `socket_true`, settle, tare, fresh `ControlCycle` and `PhaseDetector` on the GIVEN task frame `task_given` (each an `(origin [m], R)` pair in BASE); draws the reflex kp from `rng` unless `kp_gain` is given; returns the first `StepResult` |
+| `step(cmd, stop=None)` | hold `cmd` = [f_des N, vx, vy m/s, wx, wy, wz rad/s] (GIVEN frame) for `kPolicyPeriodCycles` cycles; `stop(record)` is called every cycle and ends the step after a cycle it returns True on, unless an abort tripped there |
+| `StepResult` | `obs` (39,) in physical units, `cycles` (one `CycleRecord` per cycle run), `abort` (`nan`, `overload`, `overlap`, `hold`, `gap`, checked in that order, or None), `stopped` |
+| `CycleRecord` | `wrench_tool` (6,) gravity-compensated, TOOL frame; `f_n` [N]; `in_contact`; `phase`; `tip_base` (3,) TRUE tool_tip [m] BASE (privileged); `believed_depth_m` |
+| `interventions()`, `kp`, `tool_offset_true`, `tool_offset_believed` | per-episode figures for a summary |
+| `dt_s`, `policy_period_s`, `wrench_spacing_s`, `phase_names`, `f_n_max_N` | what the contract's conformance test checks |
+
+## The simulated arm
 
 `kinova_py.sim_arm.SimArm` loads a MuJoCo scene (normally kinova_sim's `wipe_scene.xml`) and
 presents the arm in radians and newtons:
@@ -59,7 +79,8 @@ presents the arm in radians and newtons:
 
 `f_tool` [N] is the force ON the tool in the computeFK TOOL frame, converted by the bound
 `sensorToTool`, untared: taring is the caller's job, as on hardware. `q_rad` is qpos as-is, not
-wrapped. The package imports `mujoco` only in `sim_arm`, so `import kinova_py` does not need it.
+wrapped. The package imports `mujoco` only in `sim_arm` and `body`, so `import kinova_py` does not
+need it.
 
 The module links `kinova_kinematics_pic` and `control_cycle_pic`, position-independent builds of
 the same sources as `kinova_kinematics` and `control_cycle`. The non-PIC originals are left

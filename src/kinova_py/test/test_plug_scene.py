@@ -13,9 +13,9 @@ import xml.etree.ElementTree as ET
 import mujoco
 import numpy as np
 import pytest
+from insertion_fixtures import FIXTURES, PEG
 
 from kinova_py.plug_scene import HOLDER_MASS, build_plug_scene
-from kinova_py.plug_socket import PLUG_TYPES, nominal_plug, sample_plug
 from kinova_py.sim_arm import CONTACT_PLUG, SETTLED_QVEL, SimArm
 
 MODELS_DIR = os.environ['KINOVA_SIM_MODELS_DIR']
@@ -29,24 +29,21 @@ TOOL_DOWN_RAD = [math.radians(d) for d in TOOL_DOWN_DEG]
 OTHER_POSES_DEG = [[0, 0, 0, 0, 0, 0, 0],
                    [30, -20, 45, -60, 10, 40, -90]]
 
-CLEARANCE_M = 0.001
 START_HEIGHT_M = 0.035      # longest prong tip above the socket face along tool +z
 FAR_SOCKET_POS = [0.0, -0.6, 0.2]   # out of reach, for the first build that finds the tip
 
-# One nominal plug per type (every nominal plug weighs 0.04 kg) and one random plug per
-# type from a fixed seed, so the plug mass, and with it the load, varies between cases.
-RANDOM_PLUG_SEED = 20261124
-_rng = np.random.default_rng(RANDOM_PLUG_SEED)
-PLUG_CASES = ([(f'{t}-nominal', nominal_plug(t)) for t in PLUG_TYPES] +
-              [(f'{t}-random', sample_plug(_rng, t)) for t in PLUG_TYPES])
+# Two fixed insertion objects of different mass, prong count and length, so the load and the
+# tool offset differ between cases.
+PLUG_CASES = [(f.name, f) for f in FIXTURES]
 
 OFFSET_GATE_M = 1e-9
 FRAME_GATE = 1e-12
 WEIGHT_REL_GATE = 0.01
 MASS_GATE_KG = 1e-9
 COG_GATE_M = 1e-9
-# The geom masses are written to the XML with 6 significant digits, so the model's load
-# differs from 0.080 + plug.mass by up to ~5e-8 kg for a random plug; this bound records that.
+# The holder mass is written to the XML with 9 significant digits and the fixture masses
+# exactly, so the model's load matches 0.080 + plug_mass to rounding; the bound allows for a
+# task's own masses written with fewer digits.
 SPEC_MASS_GATE_KG = 1e-7
 G = 9.81
 
@@ -74,22 +71,22 @@ def _kinematics(model, q_rad):
     return data
 
 
-def _tip_at_tool_down(plug, out_dir):
+def _tip_at_tool_down(obj, out_dir):
     """tool_tip position [m, world] and rotation (columns = tool axes in world) at the
     commanded tool-down pose, from a build with the socket out of reach."""
-    path, _ = build_plug_scene(plug, CLEARANCE_M, FAR_SOCKET_POS, [1, 0, 0, 0], out_dir,
+    path, _ = build_plug_scene(obj, FAR_SOCKET_POS, [1, 0, 0, 0], out_dir,
                                models_dir=MODELS_DIR)
     model = mujoco.MjModel.from_xml_path(path)
     return _site_pose(model, _kinematics(model, TOOL_DOWN_RAD), 'tool_tip')
 
 
-def _build_with_socket_at(plug, out_dir, depth_along_z):
+def _build_with_socket_at(obj, out_dir, depth_along_z):
     """Build with the socket face depth_along_z [m] along tool +z from the commanded tip,
     aligned with the tool axes."""
-    tip, R = _tip_at_tool_down(plug, out_dir)
+    tip, R = _tip_at_tool_down(obj, out_dir)
     quat = np.zeros(4)
     mujoco.mju_mat2Quat(quat, R.flatten())
-    return build_plug_scene(plug, CLEARANCE_M, tip + depth_along_z * R[:, 2], quat, out_dir,
+    return build_plug_scene(obj, tip + depth_along_z * R[:, 2], quat, out_dir,
                             models_dir=MODELS_DIR)
 
 
@@ -132,8 +129,8 @@ def test_free_space_reading_is_holder_and_plug_weight(scene):
     arm.settle()
     n_contacts, _, _ = arm.contact_summary()
     _, f_tool = arm.read()
-    expected = (HOLDER_MASS + plug.mass) * G
-    print(f'plug mass {plug.mass:.6f} kg: |F| = {np.linalg.norm(f_tool):.6f} N, '
+    expected = (HOLDER_MASS + plug.plug_mass) * G
+    print(f'plug mass {plug.plug_mass:.6f} kg: |F| = {np.linalg.norm(f_tool):.6f} N, '
           f'expected {expected:.6f} N, plug-socket contacts {n_contacts}')
     assert n_contacts == 0
     assert abs(np.linalg.norm(f_tool) - expected) <= WEIGHT_REL_GATE * expected
@@ -162,7 +159,7 @@ def test_gravity_params_are_holder_plus_plug(scene):
     xml_mass = {e.get('name'): float(e.get('mass'))
                 for e in ET.parse(path).iter('geom')
                 if e.get('name') == 'holder' or (e.get('name') or '').startswith('plug_')}
-    assert 'holder' in xml_mass and len(xml_mass) == 1 + 1 + len(plug.prongs)
+    assert 'holder' in xml_mass and len(xml_mass) == 1 + 1 + plug.n_prongs
     model, data = arm.model, arm.data
     total = sum(xml_mass.values())
     com_world = sum(m * data.geom_xpos[model.geom(n).id] for n, m in xml_mass.items()) / total
@@ -171,10 +168,10 @@ def test_gravity_params_are_holder_plus_plug(scene):
     site_world = data.site_xpos[model.site('ft_site').id]
     cog_expected = R_world_tool.T @ (com_world - site_world)
 
-    print(f'plug mass {plug.mass:.9f} kg: mass {mass:.12f} kg (geoms {total:.12f}), '
+    print(f'plug mass {plug.plug_mass:.9f} kg: mass {mass:.12f} kg (geoms {total:.12f}), '
           f'CoG {cog} m (geoms {cog_expected}), g {g}')
     assert abs(mass - total) <= MASS_GATE_KG
-    assert abs(mass - (HOLDER_MASS + plug.mass)) <= SPEC_MASS_GATE_KG
+    assert abs(mass - (HOLDER_MASS + plug.plug_mass)) <= SPEC_MASS_GATE_KG
     assert np.max(np.abs(cog - cog_expected)) <= COG_GATE_M
 
 
@@ -204,9 +201,8 @@ def _press_penetration(path, solref):
 
 def test_plug_mode_solref_is_applied_and_changes_the_press(tmp_path):
     # The commanded plug face is PRESS_OVERLAP_M past the socket face: socket face at
-    # tip - (seat_depth + overlap) along tool +z, prongs centred in their holes.
-    plug = nominal_plug('nema3')
-    path, _ = _build_with_socket_at(plug, tmp_path, -(plug.seat_depth + PRESS_OVERLAP_M))
+    # tip - (seat_depth + overlap) along tool +z, the peg centred in its hole.
+    path, _ = _build_with_socket_at(PEG, tmp_path, -(PEG.seat_depth + PRESS_OVERLAP_M))
     soft = _press_penetration(path, SOFT_SOLREF)
     stiff = _press_penetration(path, STIFF_SOLREF)
     assert stiff < soft

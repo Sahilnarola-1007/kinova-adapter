@@ -18,6 +18,18 @@ One flattened file is written per call. An included file would not do: MuJoCo re
 included file's mesh paths against that file's directory and ignores its meshdir, and the
 tool include inside gen3.xml has to be replaced, which an include cannot express.
 
+The plug and socket come from the task as an insertion object, which this module reads by
+attribute and never imports:
+
+  plug_geoms_xml   geoms named plug_*, in the plug frame (origin at the plug face, +z along
+                   the prongs)
+  socket_geoms_xml geoms named sock_*, in the socket frame
+  contact_class    geom attributes of default class "contact", used by every geom above
+  plug_body_len    plug frame origin to the back of the plug body [m]
+  seat_depth       plug face to the longest prong tip [m]
+  socket_half_xy   half side of the socket's footprint in socket x and y [m]
+  socket_bottom_z  socket face to the socket's lowest point, along socket +z [m]
+
 Frames: socket_pos [m] and socket_quat (w, x, y, z) place the socket frame in the world;
 socket +z points INTO the socket, the insertion direction. Units: metres, kilograms.
 """
@@ -28,19 +40,12 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from .plug_socket import (FACE_HALF, FLOOR_THICK, SocketSpec, plug_geoms_xml, socket_depth,
-                          socket_geoms_xml)
-
 SCENE_FILE = 'plug_scene.xml'
 
 # Generic holder between the sensor's tool-side face and the plug, not the lab fixture.
 HOLDER_R = 0.015         # [m]
 HOLDER_LEN = 0.060       # [m], along tool +z from ft_site
 HOLDER_MASS = 0.080      # [kg]
-
-# Contact parameters of every plug_* and sock_* geom, through default class "contact".
-CONTACT_CLASS = {'condim': '3', 'friction': '0.4', 'solref': '0.002 1',
-                 'solimp': '0.95 0.99 0.0005'}
 
 # tool_mae_handle.xml, split by name. Anything in that file outside these two sets is an
 # error: a new element has to be classified before it can be carried over or dropped.
@@ -87,16 +92,16 @@ def _sensor_body(tool_xml_path):
     return sensor
 
 
-def _tool_load(plug):
+def _tool_load(obj):
     """Holder, plug body and tool_tip, to go inside body `tool` in TOOL axes."""
     holder = ET.Element('geom', {
         'name': 'holder', 'type': 'cylinder', 'fromto': _fmt(0, 0, 0, 0, 0, HOLDER_LEN),
         'size': _fmt(HOLDER_R), 'mass': _fmt(HOLDER_MASS),
         'contype': '0', 'conaffinity': '0', 'rgba': '0.85 0.45 0.3 1'})
-    plug_body = ET.Element('body', {'name': 'plug', 'pos': _fmt(0, 0, HOLDER_LEN + plug.body_len)})
-    plug_body.extend(_fragment(plug_geoms_xml(plug)))
+    plug_body = ET.Element('body', {'name': 'plug', 'pos': _fmt(0, 0, HOLDER_LEN + obj.plug_body_len)})
+    plug_body.extend(_fragment(obj.plug_geoms_xml))
     tip = ET.Element('site', {
-        'name': 'tool_tip', 'pos': _fmt(0, 0, HOLDER_LEN + plug.body_len + plug.seat_depth)})
+        'name': 'tool_tip', 'pos': _fmt(0, 0, HOLDER_LEN + obj.plug_body_len + obj.seat_depth)})
     return [holder, plug_body, tip]
 
 
@@ -107,17 +112,17 @@ def _quat_to_mat(q):
                      [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
 
 
-def _socket_elements(plug, clearance, socket_pos, socket_quat):
+def _socket_elements(obj, socket_pos, socket_quat):
     """Socket body at socket_pos/socket_quat, and a pedestal from the floor up to below it."""
-    sock_xml, _ = socket_geoms_xml(plug, SocketSpec(clearance=clearance))
     pos = np.asarray(socket_pos, dtype=float)
     body = ET.Element('body', {'name': 'socket', 'pos': _fmt(*pos), 'quat': _fmt(*socket_quat)})
-    body.extend(_fragment(sock_xml))
+    body.extend(_fragment(obj.socket_geoms_xml))
 
     # Lowest world point of the socket's bounding box, face plate to floor plate.
     R = _quat_to_mat(socket_quat)
-    bottom = socket_depth(plug) + FLOOR_THICK
-    corners = np.array([[sx * FACE_HALF, sy * FACE_HALF, sz]
+    bottom = obj.socket_bottom_z
+    half = obj.socket_half_xy
+    corners = np.array([[sx * half, sy * half, sz]
                         for sx in (-1, 1) for sy in (-1, 1) for sz in (0.0, bottom)])
     lowest = float(np.min(pos[2] + corners @ R[2]))
     top = lowest - PEDESTAL_GAP
@@ -129,10 +134,10 @@ def _socket_elements(plug, clearance, socket_pos, socket_quat):
     return [body, pedestal]
 
 
-def build_plug_scene(plug, clearance, socket_pos, socket_quat, out_dir, models_dir=None):
+def build_plug_scene(obj, socket_pos, socket_quat, out_dir, models_dir=None):
     """Write the scene for one episode; return (model_path, tool_offset_z).
 
-    plug: plug_socket.PlugSpec. clearance [m]: hole size minus prong size, per axis.
+    obj: the insertion object (see the module docstring).
     tool_offset_z [m] is the pinch_site -> tool_tip distance along the tool axis, the value
     computeFK's tool offset takes for this plug.
     """
@@ -146,14 +151,14 @@ def build_plug_scene(plug, clearance, socket_pos, socket_quat, out_dir, models_d
     # The tool include inside bracelet_link becomes the sensor with the plug load.
     sensor = _sensor_body(os.path.join(gen3_dir, 'tool_mae_handle.xml'))
     tool = next(b for b in sensor.iter('body') if b.get('name') == 'tool')
-    tool.extend(_tool_load(plug))
+    tool.extend(_tool_load(obj))
     parent = next(p for p in root.iter() if p.find('include') is not None)
     include = parent.find('include')
     parent.insert(list(parent).index(include), sensor)
     parent.remove(include)
 
     contact_class = ET.Element('default', {'class': 'contact'})
-    ET.SubElement(contact_class, 'geom', CONTACT_CLASS)
+    ET.SubElement(contact_class, 'geom', dict(obj.contact_class))
     root.find('default').append(contact_class)
 
     # Scene-level content of wipe_scene.xml, in its order, after the arm: what its
@@ -165,7 +170,7 @@ def build_plug_scene(plug, clearance, socket_pos, socket_quat, out_dir, models_d
         if el.tag == 'worldbody':
             for b in [b for b in el if b.tag == 'body' and b.get('name') in WIPE_ONLY_BODIES]:
                 el.remove(b)
-            el.extend(_socket_elements(plug, clearance, socket_pos, socket_quat))
+            el.extend(_socket_elements(obj, socket_pos, socket_quat))
         elif el.tag == 'contact':
             for p in [p for p in el if p.get('name') in WIPE_ONLY_PAIRS]:
                 el.remove(p)
@@ -178,5 +183,5 @@ def build_plug_scene(plug, clearance, socket_pos, socket_quat, out_dir, models_d
     ET.ElementTree(root).write(path, encoding='unicode')
 
     ft_site_z = float(tool.get('pos').split()[2])
-    tool_offset_z = ft_site_z + HOLDER_LEN + plug.body_len + plug.seat_depth
+    tool_offset_z = ft_site_z + HOLDER_LEN + obj.plug_body_len + obj.seat_depth
     return path, tool_offset_z
