@@ -172,7 +172,7 @@ hand.
 
 Every number below is in a tracked file; the source line gives the full table and the setup.
 Hardware runs used DLS damping λ = 0.05. The current value is λ = 0.01, and no hardware run has
-been made at 0.01 (`src/kinova_kinematics/design.md:643`).
+been made at 0.01 (`src/kinova_kinematics/design.md:642`).
 
 **Hardware, Kinova Gen3 7-DOF**
 

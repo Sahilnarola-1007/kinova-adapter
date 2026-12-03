@@ -75,8 +75,8 @@ mounted, calibrated 6-axis wrist F/T sensor — a stated precondition, not an ac
      │                                         jointVelocityDLS(q_meas, twist_base, λ)      THIS PKG
      ▼                                              │  J at MEASURED q; (JJᵀ+λ²I) LDLᵀ; q̇ = Jᵀy
   ObservationPublisher, 30 Hz                       ▼  q̇ [rad/s]
-  obs = 38 (v1, pending D-01 —                 SafetyFilter Site 3  clipJoint(q̇, q_send)   THIS PKG
-        39 if recovery phase adopted)               │  uniform scale; single-step position refusal
+  obs = 39 (four phases, D-01)                 SafetyFilter Site 3  clipJoint(q̇, q_send)   THIS PKG
+                                                    │  uniform scale; single-step position refusal
                                                     ▼  q̇_safe
                                                q_send = q_send_prev + q̇_safe·dt  (commanded anchor, P19)
                                                     ▼
@@ -180,8 +180,8 @@ z = 1.1873 m at q = 0 and passes symmetry checks (§8.1). Tool offset `[MEASURED
 flange-to-tip for the current test handle (D-14); a constructor parameter, not a literal.
 
 **Why classical, not modified DH.** Empirical: the classical chain matched the Kortex-reported
-pose through the high-level Kortex interface and the modified chain did not `[MEASURED, D-series entry —
-run not identified here; see design_decisions.md]`.
+pose through the high-level Kortex interface and the modified chain did not `[MEASURED —
+run not identified]`.
 
 **Fails when** a joint angle is non-finite (propagates to every element of T — caught upstream
 in `jointVelocityDLS`, not in `computeFK`), or when the DH table is transcribed in degrees.
@@ -633,9 +633,8 @@ What the two runs establish:
 
 | ID / item | Gates | What settles it |
 |---|---|---|
-| D-01 obs width 38 vs 39 | MuJoCo environment build | Decision with Prof. Ahmadi on the recovery phase |
 | D-04 manifest mechanism | Sourcing `SafetyBounds` and joint limits from one place | Block A Step 6 |
-| D-07 CBF vs engineered clipping | Decided: clipping. Barrier certificate is future work | Prof. Ahmadi, only if reopened |
+| D-07 CBF vs engineered clipping | Decided: clipping. Barrier certificate is future work | Supervisor, only if reopened |
 | D-09 final bound values | O3 being meaningful | Trained action distribution |
 | D-14 tool offset | Hardware FK check | Step 3 records FK-vs-Kortex with the 7 mm accounted for |
 | D-20 manipulability metric | Singularity monitor in the loop | Wall-clock cost of each candidate against the remaining budget (§5.4) — measure before choosing |
@@ -652,6 +651,7 @@ What the two runs establish:
 
 | Item | Outcome |
 |---|---|
+| D-01 observation width | Four phases; observation width 39 (wrench 18, position 3, orientation 6, twist 6, phase 4, force 2) |
 | `IKResult::joint_states` fill on failure | Keep the last iterate: `solveIK` is offline and never commanded, and the last iterate shows where the solver stalled |
 | Firmware position-limit enforcement in low-level servoing | Not enforced `[SPEC — Kinova support]`. Site 3 is the sole guard |
 | Does the minimum-norm solution drift in the null space over the scripted motion? | No: joints within 0.50° of the start after 60 s (§8.6). A null-space term stays deferred |
@@ -660,9 +660,10 @@ What the two runs establish:
 
 ## 10 · Limitations
 
-- Hardware exposure recorded here is free-space scripted motion from one pose (§8.6). Still pending:
-  the FK-vs-Kortex comparison, τ on the limited joints, servo overshoot, and anything in
-  contact.
+- Hardware exposure: free-space scripted motion from one pose (§8.6), and the force loop
+  closed in contact in the hardware hold and wipe runs
+  (`src/kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md`). Still pending: the FK-vs-Kortex comparison, τ on the
+  limited joints and servo overshoot.
 - The Jacobian is numerical; `eps` is unswept.
 - One scalar λ across mixed-unit rows; λ is per-robot and must be re-tuned on every port.
 - The composed loop cost is measured on hardware at microsecond resolution (§8.4); the

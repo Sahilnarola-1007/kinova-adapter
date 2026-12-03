@@ -29,7 +29,7 @@ it builds and is fully tested on a machine with no robot attached.
 ```
  ~10 Hz   ABOVE THE CONTRACT   perception → task-frame builder → TargetSource (phase + goal)
                                │ task frame · goal · phase
- ~30 Hz   AT THE CONTRACT      frozen ONNX policy   obs 38 (v1, pending D-01) ↑   action 6 ↓
+ ~30 Hz   AT THE CONTRACT      frozen ONNX policy   obs 39 ↑   action 6 ↓
                                │ [F*n, vx, vy, wx, wy, wz]
   1 kHz   BELOW THE CONTRACT ┌──────────────────────────────────────────────────────────┐
           (adapter)          │  SafetyFilter Site 1 (F*n)          ◄── THIS PACKAGE     │
@@ -199,15 +199,17 @@ the histogram is committed at Step 9.
   conflicted. The σ spectrum and link-scale table in `design.md` §5.3 are `[COMPUTED]` by an
   independent Python reimplementation, not yet reproduced from `computeJacobian`.
 - **Hardware vs off-robot.** Unit tests and benchmarks are off-robot. On the arm the package
-  has run inside the 1 kHz loop in free space only: scripted motion from one pose.
+  has run inside the 1 kHz loop in free space (scripted motion from one pose, `design.md` §8.6)
+  and in contact, with the force loop closed in the hardware hold and wipe runs
+  (`src/kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md`).
   FK is verified analytically at q = 0; the hardware FK-vs-Kortex comparison is pending
   (Step 3). Joint velocity and position limits are `[SPEC]` from the Kortex actuator spec and
   User Guide, not confirmed by hardware test. The arm's firmware does **not** enforce position
   limits in low-level servoing `[SPEC — Kinova support]`: Site 3 is the only
   enforcement.
 - **Decided vs open.** Engineered clipping is the decision (D-07; a formal barrier certificate
-  is future work). Open: D-01 observation width (38 v1, 39 if a recovery phase is adopted);
-  D-04 manifest mechanism — `SafetyBounds` defaults are header literals until it lands; D-09
+  is future work). D-01 is closed: four phases, observation width 39 (wrench 18, position 3,
+  orientation 6, twist 6, phase 4, force 2). Open: D-04 manifest mechanism — `SafetyBounds` defaults are header literals until it lands; D-09
   final bound values (blocked on the trained action distribution; the workspace box is
   provisional, sized to contain the Home pose); D-27 joint limits duplicated between
   `KinovaKinematics.cpp` and `SafetyFilter.hpp` — the sentinel half is closed (both
@@ -283,12 +285,13 @@ kinova_kinematics/
 The unit tests run off-robot; read the results with `colcon test-result`.
 IK and filter latency benchmarked (Steps 6.2, 6.4).
 Integrated into the 1 kHz loop (`kinova_lowlevel`) and run on the arm: 60 s of scripted
-free-space motion with zero refusals and no fault.
+free-space motion with zero refusals and no fault, and the 5 N hold and wipe runs in contact
+with zero safety-filter interventions (`src/kinova_lowlevel/docs/results/2026-10-19_hw_hold_wipe.md`).
 
 **In progress.** λ sweep. The admittance reflex in `kinova_lowlevel` is next; it supplies the
 vz that Site 2 receives.
 
-**Open.** D-01, D-04, D-09, D-20, D-27 (duplication half only — the sentinel half is
+**Open.** D-04, D-09, D-20, D-27 (duplication half only — the sentinel half is
 closed); hardware FK-vs-Kortex check (Step 3); τ on joints
 2/4/6 (Step 3); clock-floor conflict (Step 9); servo overshoot on joints 2/4/6 (Step 3); adaptive λ (decide
 before a second robot enters MuJoCo).

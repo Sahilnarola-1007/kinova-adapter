@@ -129,10 +129,15 @@ f_n / penetration over the last second before unloadStart. The same figures, wit
 go to `summary.json` beside the CSV; the drivers below read that file.
 
 `scripts/sweep_robustness.py [--out-dir DIR]` runs the surface run over a grid of contact solref
-stiffness and reflex kp, sizes each hold from a predicted time constant, and classifies every cell
-from the last 2 s before unloadStart as CONVERGED, DID NOT CONVERGE, STUCK or UNSTABLE. The rules,
-thresholds and window are in its docstring. It prints a per-cell report and the verdict and
-achieved-stiffness tables, and writes `sweep_results.json`.
+stiffness and reflex kp (`--kp` overrides the kp grid). Each cell holds the force for 302 s after
+first contact and is judged on a settled window, not a predicted one: the settle instant is the
+first time the preceding 2 s show an f_n slope below 0.005 N/s and a reflex speed below
+0.01 mm/s, and the verdict comes from the 2 s after it. A cell with no settle instant within
+300 s is NOT SETTLED, unless its last 2 s before that cap meet the instability rules. Verdicts
+are UNSTABLE, NOT SETTLED, CONVERGED, DID NOT CONVERGE or STUCK; the rules, thresholds and their
+order are in its docstring. It prints a per-cell report (settle time, time to within 0.1 N, peak
+f_n after contact) and the verdict, achieved-stiffness and settle-time tables, and writes
+`sweep_results.json`.
 
 `scripts/calibrate_contact.py --out-dir DIR [--k K ...] [--settle-s S]` runs the surface run once
 per solref stiffness, with no wipe window, and tabulates the achieved stiffness of each. It is a
