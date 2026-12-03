@@ -1,5 +1,7 @@
 # kinova-adapter
 
+[![CI](https://github.com/Sahilnarola-1007/kinova-adapter/actions/workflows/ci.yml/badge.svg)](https://github.com/Sahilnarola-1007/kinova-adapter/actions/workflows/ci.yml)
+
 A per-robot adapter for running a force-conditioned manipulation policy on a cobot that is
 driven through a position or velocity interface. It contains a Kinova Kortex interface, a
 1 kHz low-level loop (damped-least-squares differential IK, a three-site safety filter, an
